@@ -1,0 +1,194 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index 66cf6ce5f5..11cb2c051e 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -154,6 +154,50 @@ const std::string& GetWindowsPlatformVersion() {
+ }
+ #endif  // BUILDFLAG(IS_WIN)
+ 
++// [lensku-browser patch] --fp-ua-* 开关读取; 空串视为未设。
++// 为什么在**浏览器进程**这里做而不是 renderer(0006 旧做法在 navigator_ua.cc 二次覆盖):
++// 本函数是 HTTP 导航头、子资源头、navigator.userAgentData、所有 worker 的**唯一来源**
++// (InitializeRenderer 把它传给 renderer, client_hints.cc 直接读它的字段)。
++// 2026-08 审计实测: 只在 renderer 覆盖 → JS 说 platformVersion=15.0.0/arch=x86/bitness=64,
++// HTTP 头却是三个空串, 品牌还缺 "Google Chrome" —— 服务器一次 Accept-CH 加一句 JS 就能对出来。
++std::optional<std::string> GetFpSwitch(const char* name) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch(name)) {
++    return std::nullopt;
++  }
++  std::string v = cmd->GetSwitchValueASCII(name);
++  if (v.empty()) {
++    return std::nullopt;
++  }
++  return v;
++}
++
++// 设了 --fp-ua-platform 即进入"完整 UA-CH 伪装"模式: 不再因 --user-agent 早退,
++// 高熵字段全部从开关取。没设时本文件行为与上游逐字节相同。
++bool IsFpUaSpoofActive() {
++  return GetFpSwitch("fp-ua-platform").has_value();
++}
++
++// 品牌列表用的完整版本号。默认即二进制自身版本(149.0.7827.200 正是一个真实的
++// Chrome 稳定版号); 可选 --fp-ua-full-version 供以后二进制版本与想冒充的补丁号不同时用。
++// 仅浏览器进程读, **不要**加进 0002 的 kSwitchNames。
++std::string GetFpFullVersion() {
++  const std::string own(version_info::GetVersionNumber());
++  std::optional<std::string> v = GetFpSwitch("fp-ua-full-version");
++  if (!v) {
++    return own;
++  }
++  // 主版本必须与二进制一致: Sec-CH-UA 的 major 与 GREASE 种子都按二进制主版本算,
++  // 传 150.x 进来会得到 "UA=149 但 Full-Version-List=150" 的自相矛盾(评审 nit)。
++  const std::string major_prefix = std::string(version_info::GetMajorVersionNumber()) + ".";
++  if (!base::StartsWith(*v, major_prefix)) {
++    LOG(WARNING) << "--fp-ua-full-version=" << *v << " 主版本与二进制("
++                 << own << ")不一致, 忽略";
++    return own;
++  }
++  return *v;
++}
++
+ const blink::UserAgentBrandList GetUserAgentBrandList(
+     const std::string& major_version,
+     const std::string& full_version,
+@@ -166,6 +210,13 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ #if !BUILDFLAG(CHROMIUM_BRANDING)
+   brand = version_info::GetProductName();
+ #endif
++  // [lensku-browser patch] 非品牌构建(CHROMIUM_BRANDING)的品牌表只有 GREASE + "Chromium";
++  // 真 Chrome 是 GREASE + "Chromium" + "Google Chrome"。补上后洗牌顺序与 GREASE 串
++  // 都由上游 GenerateBrandVersionList(seed=主版本号)决定, 与真 Chrome 149 逐字节一致:
++  //   "Google Chrome";v="149", "Chromium";v="149", "Not)A;Brand";v="24"
++  if (IsFpUaSpoofActive() && !brand.has_value()) {
++    brand = "Google Chrome";
++  }
+ 
+   std::string brand_version =
+       output_version_type == blink::UserAgentBrandVersionType::kFullVersion
+@@ -184,7 +235,7 @@ const blink::UserAgentBrandList GetUserAgentBrandList(
+ const blink::UserAgentBrandList GetUserAgentBrandMajorVersionListInternal(
+     std::optional<blink::UserAgentBrandVersion> additional_brand_version) {
+   return GetUserAgentBrandList(version_info::GetMajorVersionNumber(),
+-                               std::string(version_info::GetVersionNumber()),
++                               GetFpFullVersion(),
+                                blink::UserAgentBrandVersionType::kMajorVersion,
+                                additional_brand_version);
+ }
+@@ -206,7 +257,7 @@ bool ShouldSendUserAgentUnifiedPlatform() {
+ const blink::UserAgentBrandList GetUserAgentBrandFullVersionListInternal(
+     std::optional<blink::UserAgentBrandVersion> additional_brand_version) {
+   return GetUserAgentBrandList(version_info::GetMajorVersionNumber(),
+-                               std::string(version_info::GetVersionNumber()),
++                               GetFpFullVersion(),
+                                blink::UserAgentBrandVersionType::kFullVersion,
+                                additional_brand_version);
+ }
+@@ -644,12 +695,14 @@ std::string GetPlatformForUAMetadata() {
+ 
+ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   blink::UserAgentMetadata metadata;
++  const bool fp_active = IsFpUaSpoofActive();
+ 
+   // Low entropy client hints.
+   metadata.brand_version_list =
+       GetUserAgentBrandMajorVersionListInternal(std::nullopt);
+   metadata.mobile = GetMobileBitForUAMetadata();
+-  metadata.platform = GetPlatformForUAMetadata();
++  metadata.platform =
++      GetFpSwitch("fp-ua-platform").value_or(GetPlatformForUAMetadata());
+ 
+   // For users providing a valid user-agent override via the command line:
+   // If kUACHOverrideBlank is enabled, set user-agent metadata with the
+@@ -657,11 +710,17 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   // to populate and send only the low entropy client hints.
+   // Notes: Sending low entropy hints with empty values may cause requests being
+   // blocked by web application firewall software, etc.
+-  std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
+-  if (custom_ua.has_value()) {
+-    return base::FeatureList::IsEnabled(blink::features::kUACHOverrideBlank)
+-               ? blink::UserAgentMetadata()
+-               : metadata;
++  //
++  // [lensku-browser patch] 设了 --fp-ua-platform 时**不走**这个早退。每个档案都传
++  // --user-agent, 上游语义是"自定义 UA 就只发低熵 hints", 结果就是高熵头全空而
++  // JS 侧(旧 0006 在 renderer 覆盖)有值 —— 跨层矛盾。现在高熵字段在下面统一从开关填。
++  if (!fp_active) {
++    std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
++    if (custom_ua.has_value()) {
++      return base::FeatureList::IsEnabled(blink::features::kUACHOverrideBlank)
++                 ? blink::UserAgentMetadata()
++                 : metadata;
++    }
+   }
+ 
+   if (only_low_entropy_ch) {
+@@ -671,13 +730,21 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   // High entropy client hints.
+   metadata.brand_full_version_list =
+       GetUserAgentBrandFullVersionListInternal(std::nullopt);
+-  metadata.full_version = std::string(version_info::GetVersionNumber());
+-  metadata.architecture = GetCpuArchitecture();
+-  metadata.model = BuildModelInfo();
++  metadata.full_version = fp_active
++                              ? GetFpFullVersion()
++                              : std::string(version_info::GetVersionNumber());
++  // [lensku-browser patch] 宿主 x64 Linux 的 GetCpuArchitecture()/GetCpuBitness() 恰好是
++  // "x86"/"64", 与 Windows 预设相同; 但 Mac arm 预设必须靠 --fp-ua-arch=arm 覆盖。
++  // GetPlatformVersion() 在 Linux 上返回 "", 所以漏传 --fp-ua-platform-version 只会
++  // 得到空串, 不会泄漏宿主 OS 版本。model/wow64 六个预设都是桌面 64 位: 恒 ""/false。
++  metadata.architecture =
++      GetFpSwitch("fp-ua-arch").value_or(GetCpuArchitecture());
++  metadata.model = fp_active ? std::string() : BuildModelInfo();
+   metadata.form_factors = GetFormFactorsClientHint(metadata, metadata.mobile);
+-  metadata.bitness = GetCpuBitness();
+-  metadata.wow64 = IsWoW64();
+-  metadata.platform_version = GetPlatformVersion();
++  metadata.bitness = GetFpSwitch("fp-ua-bitness").value_or(GetCpuBitness());
++  metadata.wow64 = fp_active ? false : IsWoW64();
++  metadata.platform_version =
++      GetFpSwitch("fp-ua-platform-version").value_or(GetPlatformVersion());
+   return metadata;
+ }
+ 
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index cccfafe8f9..1f0995039e 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/execution_context/navigator_base.h"
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -24,6 +25,27 @@ namespace blink {
+ namespace {
+ 
+ String GetReducedNavigatorPlatform() {
++  // [lensku-browser patch] 伪造 navigator.platform(桌面端真正的来源). 优先 --fp-platform,
++  // 否则从 --fp-ua-platform 派生, 与 userAgentData.platform 同源一致.
++  {
++    const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++    if (cmd->HasSwitch("fp-platform")) {
++      std::string v = cmd->GetSwitchValueASCII("fp-platform");
++      if (!v.empty())
++        return String::FromUtf8(v);
++    }
++    if (cmd->HasSwitch("fp-ua-platform")) {
++      std::string p = cmd->GetSwitchValueASCII("fp-ua-platform");
++      if (p == "Windows")
++        return "Win32";
++      if (p == "macOS" || p == "Mac OS X")
++        return "MacIntel";
++      if (p == "Linux")
++        return "Linux x86_64";
++      if (p == "Android")
++        return "Linux armv81";
++    }
++  }
+ #if BUILDFLAG(IS_ANDROID)
+   return "Linux armv81";
+ #elif BUILDFLAG(IS_MAC)

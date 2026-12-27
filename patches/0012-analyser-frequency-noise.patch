@@ -1,0 +1,98 @@
+diff --git a/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc b/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
+index 4ff2fecc93..e2d1f96f0d 100644
+--- a/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
++++ b/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
+@@ -31,6 +31,7 @@
+ #include <bit>
+ #include <complex>
+ 
++#include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "media/base/audio_bus.h"
+ #include "third_party/blink/renderer/platform/audio/audio_bus.h"
+@@ -69,6 +70,51 @@ float EnsureFinite(float x, float default_value) {
+   return std::isfinite(x) ? x : default_value;
+ }
+ 
++// [lensku-browser patch] AnalyserNode 频域指纹防护。
++// 补丁 0005 只覆盖 AudioBuffer 的 getChannelData/copyFromChannel(离线渲染回读),
++// AnalyserNode 是**另一条**读取路径(频域指纹检测会通过该路径采样频谱), 此前未覆盖。
++//
++// ★ 加噪位置的取舍: 不能在 DoFFTAnalysis() 里改 magnitude_buffer_ ——
++//   那是带平滑的状态量(k*old + (1-k)*new), 噪声会经平滑反馈逐帧累积、导致数值漂移
++//   (同 seed 不再恒定)。因此在**读出点**按频段索引加确定性微扰:
++//   float 与 byte 两条路径读同一 magnitude 并用同一函数扰动 → 二者天然自洽。
++bool GetAnalyserSeed(uint64_t* out_seed) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch("fp-seed"))
++    return false;
++  std::string s = cmd->GetSwitchValueASCII("fp-seed");
++  if (s.empty())
++    return false;
++  uint64_t h = 1469598103934665603ULL;
++  for (unsigned char ch : s) {
++    h ^= ch;
++    h *= 1099511628211ULL;
++  }
++  // 与 canvas / audio-buffer 区分子域, 避免不同指纹面共用同一 PRNG 序列。
++  h ^= 0x00F7E9A1B3C5D701ULL;
++  *out_seed = h ? h : 1ULL;
++  return true;
++}
++
++uint64_t SplitMix64Analyser(uint64_t x) {
++  x += 0x9E3779B97F4A7C15ULL;
++  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
++  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
++  return x ^ (x >> 31);
++}
++
++// 对某个频段的线性幅度做确定性相对微扰(~1e-3, 与补丁 0005 同量级)。
++// 按 bin 索引寻址 → 同 seed 每次恒定; 幅度为 0 的频段保持 0(静音仍是静音)。
++float FarbleMagnitude(float linear_value, unsigned bin, uint64_t seed) {
++  const uint64_t rnd =
++      SplitMix64Analyser(seed ^ (static_cast<uint64_t>(bin) *
++                                 0x9E3779B97F4A7C15ULL));
++  const double unit =
++      (static_cast<double>(rnd >> 11) / static_cast<double>(1ULL << 53)) * 2.0 -
++      1.0;
++  return static_cast<float>(linear_value * (1.0 + unit * 1e-3));
++}
++
+ }  // namespace
+ 
+ RealtimeAnalyser::RealtimeAnalyser(unsigned render_quantum_frames)
+@@ -113,9 +159,15 @@ void RealtimeAnalyser::GetFloatFrequencyData(DOMFloat32Array* destination_array,
+   const size_t source_length = magnitude_buffer_.size();
+   const size_t len = std::min(source_length, destination_array->length());
+   if (len > 0) {
++    // [lensku-browser patch] 读出点加噪(见文件顶部说明); 与 GetByteFrequencyData
++    // 用同一 FarbleMagnitude, 两条路径自洽。
++    uint64_t fp_seed = 0;
++    const bool fp_on = GetAnalyserSeed(&fp_seed);
+     base::span<float> destination = destination_array->AsSpan();
+     for (unsigned i = 0; i < len; ++i) {
+-      const float linear_value = magnitude_buffer_[i];
++      float linear_value = magnitude_buffer_[i];
++      if (fp_on)
++        linear_value = FarbleMagnitude(linear_value, i, fp_seed);
+       const double db_mag = audio_utilities::LinearToDecibels(linear_value);
+       destination[i] = static_cast<float>(db_mag);
+     }
+@@ -146,9 +198,15 @@ void RealtimeAnalyser::GetByteFrequencyData(DOMUint8Array* destination_array,
+                                        : 1.0 / (max_decibels_ - min_decibels_);
+     const double min_decibels = min_decibels_;
+ 
++    // [lensku-browser patch] 与 GetFloatFrequencyData 用同一 FarbleMagnitude,
++    // 保证 byte 与 float 两条频域路径描述同一个(被扰动过的)频谱。
++    uint64_t fp_seed = 0;
++    const bool fp_on = GetAnalyserSeed(&fp_seed);
+     base::span<unsigned char> destination = destination_array->AsSpan();
+     for (unsigned i = 0; i < len; ++i) {
+-      const float linear_value = magnitude_buffer_[i];
++      float linear_value = magnitude_buffer_[i];
++      if (fp_on)
++        linear_value = FarbleMagnitude(linear_value, i, fp_seed);
+       const double db_mag = audio_utilities::LinearToDecibels(linear_value);
+ 
+       // The range m_minDecibels to m_maxDecibels will be scaled to byte values

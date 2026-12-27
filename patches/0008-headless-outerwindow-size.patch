@@ -1,0 +1,59 @@
+diff --git a/third_party/blink/renderer/core/frame/local_dom_window.cc b/third_party/blink/renderer/core/frame/local_dom_window.cc
+index f442c8d8e3..98ebb3d3a2 100644
+--- a/third_party/blink/renderer/core/frame/local_dom_window.cc
++++ b/third_party/blink/renderer/core/frame/local_dom_window.cc
+@@ -1588,12 +1588,25 @@ int LocalDOMWindow::outerHeight() const {
+     return 0;
+ 
+   ChromeClient& chrome_client = page->GetChromeClient();
++  int h;
+   if (page->GetSettings().GetReportScreenSizeInPhysicalPixelsQuirk()) {
+-    return static_cast<int>(
++    h = static_cast<int>(
+         lroundf(chrome_client.RootWindowRect(*frame).height() *
+                 chrome_client.GetScreenInfo(*frame).device_scale_factor));
++  } else {
++    h = chrome_client.RootWindowRect(*frame).height();
+   }
+-  return chrome_client.RootWindowRect(*frame).height();
++  // [lensku-browser patch] headless 下 RootWindowRect 为 0, 会暴露 outerHeight=0;
++  // 回退到顶层窗口的 inner 尺寸(outerHeight 语义上始终指浏览器窗口, 即便从子框架
++  // 读取), 避免子框架里报出自身视口或 0x0 露馅。跨进程 OOPIF 主框架不可达时退回当前帧。
++  if (h > 0)
++    return h;
++  Frame& top = frame->Tree().Top();
++  if (auto* top_local = DynamicTo<LocalFrame>(&top)) {
++    if (auto* top_win = top_local->DomWindow())
++      return top_win->innerHeight();
++  }
++  return innerHeight();
+ }
+ 
+ int LocalDOMWindow::outerWidth() const {
+@@ -1613,12 +1626,24 @@ int LocalDOMWindow::outerWidth() const {
+     return 0;
+ 
+   ChromeClient& chrome_client = page->GetChromeClient();
++  int w;
+   if (page->GetSettings().GetReportScreenSizeInPhysicalPixelsQuirk()) {
+-    return static_cast<int>(
++    w = static_cast<int>(
+         lroundf(chrome_client.RootWindowRect(*frame).width() *
+                 chrome_client.GetScreenInfo(*frame).device_scale_factor));
++  } else {
++    w = chrome_client.RootWindowRect(*frame).width();
+   }
+-  return chrome_client.RootWindowRect(*frame).width();
++  // [lensku-browser patch] headless 下 RootWindowRect 为 0; 回退到顶层窗口 inner 尺寸
++  // (outerWidth 语义上始终指浏览器窗口), 子框架读取也对齐; OOPIF 主框架不可达时退回当前帧。
++  if (w > 0)
++    return w;
++  Frame& top = frame->Tree().Top();
++  if (auto* top_local = DynamicTo<LocalFrame>(&top)) {
++    if (auto* top_win = top_local->DomWindow())
++      return top_win->innerWidth();
++  }
++  return innerWidth();
+ }
+ 
+ gfx::Size LocalDOMWindow::GetViewportSize() const {

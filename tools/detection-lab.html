@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><title>Lensku Browser 检测靶场</title>
+<style>
+body{font-family:monospace;background:#111;color:#ddd;padding:20px;font-size:13px;line-height:1.5}
+h1{color:#fff}h2{color:#6cf;border-bottom:1px solid #333;padding-bottom:4px;margin-top:22px}
+.row{display:flex;padding:1px 0}.k{width:360px;color:#999}.v{flex:1}
+.pass{color:#6f6}.fail{color:#f66;font-weight:bold}.warn{color:#fc6}.info{color:#8cf}
+#score{font-size:18px;margin:12px 0;padding:12px;background:#1a1a1a;border-left:4px solid #6cf}
+.note{color:#666;font-size:11px}
+</style></head><body>
+<h1>Lensku Browser 检测靶场 <span class="note">(self-test · 仅在自有环境使用)</span></h1>
+<div id="score">SCORE: 计算中...</div>
+<div id="out"></div>
+<script>
+const out = document.getElementById('out');
+let fails = 0, warns = 0, checks = 0;
+const pending = [];   // 异步检查
+function sec(t){ const h=document.createElement('h2'); h.textContent=t; out.appendChild(h); }
+const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function row(k, v, verdict){
+  checks++; if(verdict==='fail') fails++; else if(verdict==='warn') warns++;
+  const d=document.createElement('div'); d.className='row';
+  d.innerHTML=`<div class="k">${esc(k)}</div><div class="v ${verdict||'info'}">${esc(v)}</div>`;
+  out.appendChild(d); return d;
+}
+const nz = x => x!==0 && x!=null;
+
+// ===================== 0. 网络层 TLS 指纹 (JS够不到, 由服务器抓ClientHello) =====================
+sec('0. 网络层 TLS 指纹 (JA4 / JA3 · 需经 lab-server 访问)');
+pending.push(fetch('/tls').then(r=>r.json()).then(t=>{
+  window.__JA4__ = t.ja4;   // 存下供 /report 回报
+  row('JA4 (稳定·主指纹)', t.ja4, null);
+  row('JA3 (每次连接都变)', t.ja3_hash, null);
+  row('TLS 判定', t.verdict, t.like?'pass':'warn');
+  row('密码套件 / 扩展 / ALPN', t.n_ciphers+' / '+t.n_exts+' / '+JSON.stringify(t.alpn), null);
+}).catch(()=>{
+  row('网络层 TLS', '需通过 lab-server.py 服务访问才能测(file://或纯静态测不了TLS)', 'warn');
+}));
+
+// ===================== 1. 自动化标志 / 框架残留 =====================
+sec('1. 自动化标志 / 框架残留 (风控最先查)');
+row('navigator.webdriver', String(navigator.webdriver),
+    navigator.webdriver===true?'fail':(navigator.webdriver===false?'pass':'warn'));
+// webdriver 描述符: 应是 Navigator.prototype 上的原生 getter
+(function(){
+  const d = Object.getOwnPropertyDescriptor(Navigator.prototype,'webdriver');
+  const ok = d && typeof d.get==='function' && /\[native code\]/.test(d.get.toString());
+  row('webdriver 是原型上的原生getter', ok?'是(正常)':'否(被改过?)', ok?'pass':'warn');
+})();
+// 各自动化框架的特征键
+const autoKeys = [
+  '__webdriver_evaluate','__selenium_evaluate','__webdriver_script_function','__driver_evaluate',
+  '__selenium_unwrapped','__fxdriver_evaluate','_Selenium_IDE_Recorder','__$webdriverAsyncExecutor',
+  'webdriver','domAutomation','domAutomationController','_phantom','callPhantom','__nightmare',
+  '_playwright','__playwright','__puppeteer','$cdc_asdjflasutopfhvcZLmcfl_','cdc_adoQpoasnfa76pfcZLmcfl'
+];
+const foundWin = autoKeys.filter(k=>k in window);
+row('window 上的框架残留键', foundWin.length?foundWin.join(','):'(无)', foundWin.length?'fail':'pass');
+const foundDoc = Object.keys(document).filter(k=>/\$?cdc_|selenium|webdriver|driver-evaluate/i.test(k));
+row('document 上的 $cdc_/selenium 残留', foundDoc.length?foundDoc.join(','):'(无)', foundDoc.length?'fail':'pass');
+
+// ===================== 2. CDP / DevTools 痕迹 =====================
+sec('2. CDP / DevTools / window.chrome');
+row('window.chrome 存在', String(!!window.chrome), window.chrome?'pass':'fail');
+// 注: chrome.app/csi/loadTimes/runtime 在现代真实 Chrome 普通网页上也常缺失
+// (runtime 仅对 externally_connectable 扩展页面暴露), 故它们的缺失不算可靠信号,
+// 仅作中性信息展示, 不计红旗/警告。
+['app','csi','loadTimes','runtime'].forEach(k=>
+  row('  chrome.'+k+' (中性,非信号)', String(!!(window.chrome&&window.chrome[k])), null));
+// 注: 可靠的 CDP/DevTools 探测是基于「懒求值 getter + 计时」的(DevTools 打开时才
+// 读取对象 getter 来显示), 属于运行时行为检测, 不适合放静态自检。此处只标注说明。
+row('CDP 客户端检测', '需运行时计时探测(见说明), 静态查不出', null);
+
+// ===================== 3. Headless 特征 =====================
+sec('3. Headless / 无头特征');
+row('UA 含 HeadlessChrome', /HeadlessChrome/.test(navigator.userAgent)?'含(露馅!)':'不含',
+    /HeadlessChrome/.test(navigator.userAgent)?'fail':'pass');
+row('navigator.plugins 数量', navigator.plugins.length, navigator.plugins.length===0?'fail':'pass');
+row('navigator.mimeTypes 数量', navigator.mimeTypes.length, navigator.mimeTypes.length===0?'warn':'pass');
+row('navigator.languages', JSON.stringify(navigator.languages),
+    (navigator.languages&&navigator.languages.length)?'pass':'fail');
+row('navigator.pdfViewerEnabled', String(navigator.pdfViewerEnabled), null);
+row('navigator.deviceMemory', String(navigator.deviceMemory),
+    navigator.deviceMemory==null?'warn':'pass');
+row('navigator.maxTouchPoints', String(navigator.maxTouchPoints), null);
+row('navigator.connection 存在', String(!!navigator.connection), navigator.connection?'pass':'warn');
+row('window.outerWidth x outerHeight', window.outerWidth+'x'+window.outerHeight,
+    (window.outerWidth===0||window.outerHeight===0)?'fail':'pass');
+row('window.chrome && 无 devtools 高度差', (window.outerHeight-window.innerHeight)>=0?'正常':'异常', null);
+
+// Permissions ↔ Notification 一致性(headless 经典矛盾)
+if (typeof Notification!=='undefined' && navigator.permissions){
+  pending.push(navigator.permissions.query({name:'notifications'}).then(p=>{
+    const np = Notification.permission;
+    const inconsistent = (np==='denied' && p.state==='prompt');
+    row('Notification/Permissions 一致', `Notification=${np}, query=${p.state}`,
+        inconsistent?'fail':'pass');
+  }).catch(()=>row('Notification/Permissions 一致','查询失败','warn')));
+}
+// 媒体设备(headless 常为空)
+if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices){
+  pending.push(navigator.mediaDevices.enumerateDevices().then(ds=>{
+    row('mediaDevices 数量', ds.length, ds.length===0?'warn':'pass');
+  }).catch(()=>row('mediaDevices','查询失败','warn')));
+}
+
+// ===================== 4. 指纹一致性 (OS/UA/平台) =====================
+sec('4. 指纹一致性');
+row('userAgent', navigator.userAgent, null);
+row('platform', navigator.platform, null);
+row('hardwareConcurrency', navigator.hardwareConcurrency, null);
+const uap = navigator.userAgentData ? navigator.userAgentData.platform : 'n/a';
+row('userAgentData.platform', uap, null);
+const uaWin=/Windows/.test(navigator.userAgent), uaMac=/Macintosh/.test(navigator.userAgent);
+const platWin=navigator.platform==='Win32', platMac=navigator.platform==='MacIntel';
+const osOk = (uaWin&&platWin)||(uaMac&&platMac)||(!uaWin&&!uaMac);
+row('UA(OS) 与 platform 自洽', osOk?'一致':'矛盾!', osOk?'pass':'fail');
+if (navigator.userAgentData && uap){
+  const chOk=(uaWin&&uap==='Windows')||(uaMac&&uap==='macOS')||(!uaWin&&!uaMac);
+  row('UA 与 userAgentData.platform 自洽', chOk?'一致':'矛盾!', chOk?'pass':'fail');
+}
+
+// ===================== 5. 语言 / 时区一致性 =====================
+sec('5. 语言 / 时区一致性');
+const navLang=navigator.language, intlLoc=Intl.DateTimeFormat().resolvedOptions().locale;
+row('navigator.language', navLang, null);
+row('Intl 默认 locale', intlLoc, null);
+row('language 与 Intl locale 一致', navLang.split('-')[0]===intlLoc.split('-')[0]?'一致':'矛盾!',
+    navLang.split('-')[0]===intlLoc.split('-')[0]?'pass':'fail');
+row('时区(Intl)', Intl.DateTimeFormat().resolvedOptions().timeZone, null);
+row('getTimezoneOffset', new Date().getTimezoneOffset(), null);
+
+// ===================== 6. 原生函数完整性 (toString hook) =====================
+sec('6. 原生函数完整性 (toString hook 检测)');
+function nativeCheck(name, fn){
+  let native=false; try{ native=/\{\s*\[native code\]\s*\}/.test(Function.prototype.toString.call(fn)); }catch(_){}
+  row(name+'.toString 原生', native?'native':'被改过!', native?'pass':'fail');
+}
+nativeCheck('canvas.toDataURL', HTMLCanvasElement.prototype.toDataURL);
+nativeCheck('canvas.getContext', HTMLCanvasElement.prototype.getContext);
+nativeCheck('WebGL.getParameter', WebGLRenderingContext.prototype.getParameter);
+nativeCheck('AudioBuffer.getChannelData', (window.AudioBuffer||{}).prototype ? AudioBuffer.prototype.getChannelData : function(){});
+nativeCheck('Function.prototype.toString', Function.prototype.toString);
+
+// ===================== 7. Canvas / WebGL 深度 =====================
+sec('7. Canvas / WebGL');
+(function(){
+  const c=document.createElement('canvas');c.width=200;c.height=40;
+  const x=c.getContext('2d');x.textBaseline='top';x.font='14px Arial';
+  x.fillStyle='#069';x.fillText('fc-lab 🎨',10,10);
+  const a=c.toDataURL(), b=c.toDataURL();
+  row('Canvas toDataURL 会话内稳定', a===b?'稳定':'每次都变(可疑!)', a===b?'pass':'fail');
+  row('Canvas 数据长度', a.length, null);
+})();
+try{
+  const gl=document.createElement('canvas').getContext('webgl')||document.createElement('canvas').getContext('experimental-webgl');
+  if(gl){
+    const ext=gl.getExtension('WEBGL_debug_renderer_info');
+    const rend=ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):'n/a';
+    const vend=ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):'n/a';
+    row('WebGL vendor', vend, null);
+    row('WebGL renderer', rend, null);
+    // renderer 与声明 OS 粗略自洽(Direct3D=Windows, Metal=Mac, OpenGL=Linux/通用)
+    const d3d=/Direct3D|D3D11/.test(rend), metal=/Metal|Apple/.test(rend);
+    const rOk=(d3d&&uaWin)||(metal&&uaMac)||(!d3d&&!metal);
+    row('WebGL renderer 与 OS 粗略自洽', rOk?'一致':'可能矛盾', rOk?'pass':'warn');
+  } else row('WebGL','不可用(无GPU?)','warn');
+}catch(e){ row('WebGL','异常:'+e,'warn'); }
+
+// ===================== 8. 字体枚举 =====================
+sec('8. 字体枚举 (服务器/headless 常字体稀少)');
+(function(){
+  const base=['monospace','sans-serif','serif'];
+  const test=['Arial','Times New Roman','Courier New','Georgia','Verdana','Tahoma','Segoe UI',
+    'Microsoft YaHei','SimSun','SimHei','PingFang SC','Helvetica Neue','Calibri','Consolas'];
+  const span=document.createElement('span');span.style.fontSize='72px';span.textContent='mmmmmmmmmlli';
+  span.style.position='absolute';span.style.left='-9999px';document.body.appendChild(span);
+  const baseW={};base.forEach(b=>{span.style.fontFamily=b;baseW[b]=span.offsetWidth;});
+  let detected=0;
+  test.forEach(f=>{
+    let found=false;
+    base.forEach(b=>{span.style.fontFamily=`'${f}',${b}`; if(span.offsetWidth!==baseW[b]) found=true;});
+    if(found) detected++;
+  });
+  document.body.removeChild(span);
+  row('可检测字体数(/'+test.length+')', detected, detected<3?'warn':'pass');
+})();
+
+// ===================== 9. 环境 / 时序 =====================
+sec('9. 环境 / 时序');
+row('screen 尺寸', screen.width+'x'+screen.height, null);
+row('screen.colorDepth', screen.colorDepth, screen.colorDepth<24?'warn':'pass');
+row('devicePixelRatio', window.devicePixelRatio, null);
+(function(){
+  const t0=performance.now();for(let i=0;i<1000;i++){}const dt=performance.now()-t0;
+  row('performance.now 精度', dt.toString().length>6?'高精度':'受限', null);
+})();
+
+// ===================== 10. Worker 跨线程一致性 =====================
+sec('10. Worker 跨线程一致性 (源码级伪造的试金石)');
+(function(){
+  try{
+    const code=`self.onmessage=()=>{postMessage({hc:navigator.hardwareConcurrency,ua:navigator.userAgent,plat:navigator.platform,lang:navigator.language,tz:Intl.DateTimeFormat().resolvedOptions().timeZone});}`;
+    const w=new Worker(URL.createObjectURL(new Blob([code],{type:'application/javascript'})));
+    const p=new Promise((res)=>{
+      w.onmessage=e=>{
+        const d=e.data;
+        const same = d.hc===navigator.hardwareConcurrency && d.ua===navigator.userAgent &&
+                     d.plat===navigator.platform && d.lang===navigator.language &&
+                     d.tz===Intl.DateTimeFormat().resolvedOptions().timeZone;
+        row('Worker 内指纹与主线程一致', same?'完全一致':'有差异(JS注入方案会挂!)', same?'pass':'fail');
+        row('  Worker hardwareConcurrency', d.hc, d.hc===navigator.hardwareConcurrency?'pass':'fail');
+        row('  Worker platform', d.plat, d.plat===navigator.platform?'pass':'fail');
+        row('  Worker timezone', d.tz, null);
+        res();
+      };
+      w.postMessage('go'); setTimeout(res,1500);
+    });
+    pending.push(p);
+  }catch(e){ row('Worker 检查','异常:'+e,'warn'); }
+})();
+
+// ===================== 11. iframe 跨上下文一致性 =====================
+sec('11. iframe 跨上下文一致性 (JS注入常在iframe漏馅)');
+(function(){
+  try{
+    const ifr=document.createElement('iframe');ifr.style.display='none';ifr.src='about:blank';
+    document.body.appendChild(ifr);
+    const inav=ifr.contentWindow.navigator;
+    const chk=(k,a,b)=>row('iframe '+k+' 与主一致', a===b?'一致':('差异! '+a+' vs '+b), a===b?'pass':'fail');
+    chk('webdriver', inav.webdriver, navigator.webdriver);
+    chk('hardwareConcurrency', inav.hardwareConcurrency, navigator.hardwareConcurrency);
+    chk('userAgent', inav.userAgent, navigator.userAgent);
+    chk('platform', inav.platform, navigator.platform);
+    chk('language', inav.language, navigator.language);
+    document.body.removeChild(ifr);
+  }catch(e){ row('iframe 检查','异常:'+e,'warn'); }
+})();
+
+// ===================== 12. 原型链 / 属性完整性 (JS注入试金石) =====================
+sec('12. 原型链 / 属性完整性 (JS注入会留 own-property / hook 痕迹)');
+['webdriver','hardwareConcurrency','platform','userAgent','languages','deviceMemory'].forEach(p=>{
+  const own=Object.prototype.hasOwnProperty.call(navigator,p);
+  row('navigator.'+p+' 非实例own属性', own?'own属性(注入痕迹!)':'原型(正常)', own?'fail':'pass');
+});
+['hardwareConcurrency','platform','userAgent'].forEach(p=>{
+  let o=navigator,d=null;
+  while(o){ d=Object.getOwnPropertyDescriptor(o,p); if(d)break; o=Object.getPrototypeOf(o); }
+  const native=!!(d&&d.get&&/\[native code\]/.test(d.get.toString()));
+  row('navigator.'+p+' getter原生', native?'native':'非原生(hook!)', native?'pass':'fail');
+});
+
+// ===================== 13. AudioContext 指纹稳定性 =====================
+sec('13. AudioContext 指纹 (值 + 会话内稳定性)');
+async function audioFingerprint(){
+  const ctx=new OfflineAudioContext(1,44100,44100);
+  const osc=ctx.createOscillator();osc.type='triangle';osc.frequency.value=10000;
+  const comp=ctx.createDynamicsCompressor();
+  comp.threshold.value=-50;comp.knee.value=40;comp.ratio.value=12;comp.attack.value=0;comp.release.value=0.25;
+  osc.connect(comp);comp.connect(ctx.destination);osc.start(0);
+  const buf=await ctx.startRendering();
+  const d=buf.getChannelData(0);let s=0;for(let i=4500;i<5000;i++)s+=Math.abs(d[i]);return s;
+}
+pending.push((async()=>{
+  try{
+    const a=await audioFingerprint(), b=await audioFingerprint();
+    row('AudioContext 指纹值', a.toFixed(6), null);
+    row('AudioContext 会话内稳定', a===b?'稳定':('漂移! '+b.toFixed(6)), a===b?'pass':'fail');
+  }catch(e){ row('AudioContext','异常:'+e,'warn'); }
+})());
+
+// ===================== 14. WebGL 参数深度 =====================
+sec('14. WebGL 参数深度');
+(function(){
+  try{
+    const gl=document.createElement('canvas').getContext('webgl');
+    if(!gl){row('WebGL','不可用(无GPU?)','warn');return;}
+    const exts=gl.getSupportedExtensions()||[];
+    row('WebGL 支持的扩展数', exts.length, exts.length<8?'warn':'pass');
+    row('MAX_TEXTURE_SIZE', gl.getParameter(gl.MAX_TEXTURE_SIZE), null);
+    row('MAX_VIEWPORT_DIMS', (gl.getParameter(gl.MAX_VIEWPORT_DIMS)||[]).join('x'), null);
+    row('MAX_RENDERBUFFER_SIZE', gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), null);
+    row('MAX_VERTEX_ATTRIBS', gl.getParameter(gl.MAX_VERTEX_ATTRIBS), null);
+    const sp=gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER,gl.HIGH_FLOAT);
+    row('片元HIGH_FLOAT精度', sp?(sp.precision+'/'+sp.rangeMax):'n/a', null);
+    row('ALIASED_LINE_WIDTH_RANGE', (gl.getParameter(gl.ALIASED_LINE_WIDTH_RANGE)||[]).join('-'), null);
+  }catch(e){ row('WebGL深度','异常:'+e,'warn'); }
+})();
+
+// ===================== 15. JS引擎 / 数值精度指纹 =====================
+sec('15. JS引擎 / 数值精度 (应为真实V8值, 用于交叉核对)');
+row('Math.tan(-1e300)', Math.tan(-1e300), null);
+row('Math.sinh(1)', Math.sinh(1), null);
+row('Math.pow(Math.PI,-100)', Math.pow(Math.PI,-100).toExponential(4), null);
+(function(){ let n='';try{null.x}catch(e){n=(e.stack||'').split('\n').length;} row('Error.stack 行数', n, null); })();
+row('(0.1+0.2)', (0.1+0.2).toString(), null);
+
+// ===================== 16. DOMRect / 布局精度 =====================
+sec('16. DOMRect / 布局亚像素精度');
+(function(){
+  const el=document.createElement('div');
+  el.style.cssText='position:absolute;left:10.33px;top:20.77px;width:100.55px;height:50.22px;';
+  document.body.appendChild(el);const r=el.getBoundingClientRect();
+  row('getBoundingClientRect width', r.width.toString(), null);
+  row('getBoundingClientRect 有亚像素', (r.width%1!==0)?'是(正常)':'否(整数化?)', null);
+  document.body.removeChild(el);
+})();
+
+// ===================== 17. 屏幕 / 窗口深度一致性 =====================
+sec('17. 屏幕 / 窗口深度一致性');
+row('innerWidth <= outerWidth', window.innerWidth+' <= '+window.outerWidth,
+    window.innerWidth<=window.outerWidth?'pass':'fail');
+row('innerHeight <= outerHeight', window.innerHeight+' <= '+window.outerHeight,
+    window.innerHeight<=window.outerHeight?'pass':'fail');
+row('screen.availWidth <= width', screen.availWidth+' <= '+screen.width,
+    screen.availWidth<=screen.width?'pass':'fail');
+row('screen.availHeight <= height', screen.availHeight+' <= '+screen.height,
+    screen.availHeight<=screen.height?'pass':'fail');
+row('screenX / screenY', window.screenX+','+window.screenY, null);
+row('devicePixelRatio 合理(0<dpr<=4)', window.devicePixelRatio,
+    (window.devicePixelRatio>0&&window.devicePixelRatio<=4)?'pass':'warn');
+
+// ===================== 18. UA 内部交叉一致性 (多路径交叉比对) =====================
+sec('18. UA 内部交叉一致性');
+(function(){
+  const m=navigator.userAgent.match(/Chrome\/(\d+)/);const uaVer=m?m[1]:null;
+  let brandVer=null;
+  if(navigator.userAgentData){
+    const b=navigator.userAgentData.brands.find(x=>/Chromium|Chrome/.test(x.brand));
+    brandVer=b?b.version:null;
+  }
+  row('UA Chrome主版本', uaVer||'?', null);
+  row('userAgentData 品牌版本', brandVer||'n/a', null);
+  if(uaVer&&brandVer) row('UA版本 与 brands版本 一致', uaVer===brandVer?'一致':'矛盾!',
+      uaVer===brandVer?'pass':'fail');
+  const uaHasWin=/Windows NT/.test(navigator.userAgent);
+  row('UA平台token 与 platform 自洽',
+      (uaHasWin&&navigator.platform==='Win32')||!uaHasWin?'一致':'矛盾!',
+      ((uaHasWin&&navigator.platform==='Win32')||!uaHasWin)?'pass':'warn');
+})();
+
+// ===================== 19. Canvas 读取路径交叉一致 =====================
+// 加噪浏览器最容易在这里露馅: 同一画布的多条读取路径若给出不同结果, 等于自报"我改了像素"。
+sec('19. Canvas 读取路径交叉一致 (多路径同源, 加噪浏览器的试金石)');
+(function(){
+  function mk(){
+    const c=document.createElement('canvas');c.width=180;c.height=60;
+    const x=c.getContext('2d',{willReadFrequently:true});
+    x.textBaseline='top';x.font='16px sans-serif';
+    x.fillStyle='#f60';x.fillRect(0,0,180,60);
+    x.fillStyle='#069';x.fillText('cross-path 4711',2,14);
+    return c;
+  }
+  const A=mk(), ax=A.getContext('2d',{willReadFrequently:true});
+
+  // (a) 子矩形 vs 整幅同坐标 —— 若噪声按缓冲区下标(而非画布绝对坐标)寻址, 必然对不上
+  const full=ax.getImageData(0,0,180,60), sub=ax.getImageData(40,15,60,25);
+  let mism=0;
+  for(let y=0;y<25;y++)for(let x2=0;x2<60;x2++){
+    const si=(y*60+x2)*4, fi=((y+15)*180+(x2+40))*4;
+    if(sub.data[si]!==full.data[fi]||sub.data[si+1]!==full.data[fi+1]||
+       sub.data[si+2]!==full.data[fi+2]) mism++;
+  }
+  row('getImageData 子矩形 vs 整幅同坐标', mism===0?'一致(1500像素)':`${mism} 处不一致(可疑!)`,
+      mism===0?'pass':'fail');
+
+  // (b) getImageData→putImageData 往返: 真浏览器两幅 toDataURL 必然相同
+  const B=document.createElement('canvas');B.width=180;B.height=60;
+  B.getContext('2d',{willReadFrequently:true}).putImageData(full,0,0);
+  const sameRt = A.toDataURL()===B.toDataURL();
+  row('getImageData→putImageData 往返一致',
+      sameRt?'一致':'不一致(读取路径与编码路径给出不同像素!)', sameRt?'pass':'fail');
+
+  // (c) 纯色区均匀性: 真浏览器填充纯色后该区域每个像素完全相同
+  const flat=ax.getImageData(0,45,180,12);
+  let nu=0;
+  for(let i=0;i<flat.data.length;i+=4)
+    if(flat.data[i]!==flat.data[0]||flat.data[i+1]!==flat.data[1]||flat.data[i+2]!==flat.data[2]) nu++;
+  row('纯色填充区像素均匀', nu===0?'完全均匀':`${nu}/${flat.data.length/4} 像素被扰动(检出加噪!)`,
+      nu===0?'pass':'fail');
+
+  // (d) 两幅内容相同的画布应产生相同 toDataURL(排除随机噪声)
+  const same2 = mk().toDataURL()===mk().toDataURL();
+  row('相同内容两画布 toDataURL 相同', same2?'相同':'不同(随机噪声!)', same2?'pass':'fail');
+})();
+
+// ===================== 20. WebGL 像素回读 =====================
+sec('20. WebGL 像素回读 (readPixels 一致性/均匀性)');
+(function(){
+  try{
+    const c=document.createElement('canvas');c.width=64;c.height=64;
+    const gl=c.getContext('webgl',{preserveDrawingBuffer:true});
+    if(!gl){ row('WebGL readPixels','WebGL 不可用','warn'); return; }
+    gl.clearColor(0.2,0.4,0.6,1.0); gl.clear(gl.COLOR_BUFFER_BIT);
+    const a=new Uint8Array(64*64*4); gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,a);
+    const b=new Uint8Array(64*64*4); gl.readPixels(0,0,64,64,gl.RGBA,gl.UNSIGNED_BYTE,b);
+    let det=0; for(let i=0;i<a.length;i++) if(a[i]!==b[i]) det++;
+    row('readPixels 重复读取一致', det===0?'一致':`${det} 字节不同(随机!)`, det===0?'pass':'fail');
+    // 纯色清屏后应完全均匀
+    let nu=0; for(let i=0;i<a.length;i+=4)
+      if(a[i]!==a[0]||a[i+1]!==a[1]||a[i+2]!==a[2]) nu++;
+    row('清屏纯色后像素均匀', nu===0?'完全均匀':`${nu}/${64*64} 像素被扰动(检出加噪!)`,
+        nu===0?'pass':'fail');
+  }catch(e){ row('WebGL readPixels','异常:'+e,'warn'); }
+})();
+
+// ===================== 21. AudioContext 频域路径 =====================
+sec('21. AudioContext 频域 (AnalyserNode, 与时域 getChannelData 是两条路径)');
+pending.push((async function(){
+  try{
+    const oc=new OfflineAudioContext(1,4096,44100);
+    const osc=oc.createOscillator(); osc.type='triangle'; osc.frequency.value=440;
+    const an=oc.createAnalyser(); an.fftSize=2048;
+    osc.connect(an); an.connect(oc.destination); osc.start(0);
+    await oc.startRendering();
+    const f1=new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(f1);
+    const f2=new Float32Array(an.frequencyBinCount); an.getFloatFrequencyData(f2);
+    let d=0; for(let i=0;i<f1.length;i++) if(f1[i]!==f2[i]) d++;
+    row('getFloatFrequencyData 重复读取一致', d===0?'一致':`${d} 个频段不同(随机!)`,
+        d===0?'pass':'fail');
+    // byte 路径应与 float 路径描述同一频谱(单调对应)
+    const bt=new Uint8Array(an.frequencyBinCount); an.getByteFrequencyData(bt);
+    let mono=true;
+    for(let i=1;i<f1.length;i++){
+      if(!isFinite(f1[i])||!isFinite(f1[i-1])) continue;
+      if((f1[i]>f1[i-1]&&bt[i]<bt[i-1])||(f1[i]<f1[i-1]&&bt[i]>bt[i-1])){ mono=false; break; }
+    }
+    row('float 与 byte 频域路径自洽', mono?'一致':'矛盾(两条路径描述不同频谱!)',
+        mono?'pass':'fail');
+    let s=0; for(let i=0;i<f1.length;i++) if(isFinite(f1[i])) s+=f1[i];
+    row('频域指纹值', s.toFixed(4), null);
+  }catch(e){ row('AnalyserNode 频域','异常:'+e,'warn'); }
+})());
+
+// ===================== 22. 字体归属与声称 OS 一致 =====================
+// 只数"字体数量"抓不到跨 OS 矛盾: 一台 Linux 机器声称 Windows, 字体数可能正常,
+// 但装的是 DejaVu/Liberation —— 真 Windows 机器不可能有。
+sec('22. 字体归属 (不只数量: 检出的字体是否属于所声称的 OS)');
+(function(){
+  const base=['monospace','sans-serif','serif'];
+  const NIX=['DejaVu Sans','DejaVu Serif','DejaVu Sans Mono','Liberation Sans',
+    'Liberation Serif','Liberation Mono','Ubuntu','Cantarell','FreeSans','Nimbus Sans',
+    'Carlito','Caladea','Selawik','Gelasio','Noto Serif'];
+  const WIN=['Segoe UI','Calibri','Cambria','Consolas','Tahoma','Verdana','Georgia',
+    'Trebuchet MS','Impact','Comic Sans MS','Arial Black','Webdings','Lucida Console'];
+  // 指纹脚本常用的标准 macOS 字体集: 既含有自由替身的(Helvetica/Palatino/Menlo/
+  // Apple Chancery/Futura), 也含苹果专有、无法伪造的(Lucida Grande/Monaco/
+  // Geneva/SF Pro/Zapfino…) —— 分数如实反映 mac 档案的真实保真度。
+  // 注: 'Helvetica' 不列入 —— 它是经典 PostScript 字体, 真 Windows 上请求它也会被
+  // 替换成 Arial 而被宽度法判定"存在", 不构成跨 OS 矛盾。这里只放**该 OS 独有**的。
+  const MAC=['Helvetica Neue','Lucida Grande','Menlo','Monaco','Geneva',
+    'Optima','Palatino','Papyrus','Skia','Zapfino','American Typewriter',
+    'Apple Chancery','Avenir','Baskerville','Futura','Gill Sans','Hoefler Text'];
+  const span=document.createElement('span');
+  span.style.cssText='font-size:72px;position:absolute;left:-9999px';
+  span.textContent='mmmmmmmmmlli'; document.body.appendChild(span);
+  const bw={}; base.forEach(b=>{span.style.fontFamily=b;bw[b]=span.offsetWidth;});
+  const has=f=>base.some(b=>{span.style.fontFamily=`'${f}',${b}`;return span.offsetWidth!==bw[b];});
+  const nix=NIX.filter(has), win=WIN.filter(has), mac=MAC.filter(has);
+  document.body.removeChild(span);
+  row('检出 Linux 专有字体', nix.length?`${nix.length} 个: ${nix.slice(0,5).join(', ')}`:'无',
+      (uaWin||uaMac)?(nix.length?'fail':'pass'):null);
+  row('检出 Windows 专有字体', win.length?`${win.length} 个: ${win.slice(0,5).join(', ')}`:'无', null);
+  row('检出 macOS 专有字体', mac.length?`${mac.length} 个: ${mac.slice(0,4).join(', ')}`:'无', null);
+  // 门槛按"真机应命中大部分"设: 真 Windows/Mac 机器该 OS 的字体几乎全中。
+  // 命中率过低本身就可疑(像一台被裁剪过字体的机器)。
+  if(uaWin){
+    const r=`${win.length}/${WIN.length}`;
+    row('声称 Windows: 字体集自洽',
+        nix.length?`矛盾! 有 ${nix.length} 个 Linux 字体`:(win.length*2>=WIN.length?`合理(${r})`:`偏少: ${r}(真机应命中大部分)`),
+        nix.length?'fail':(win.length*2>=WIN.length?'pass':'warn'));
+    row('声称 Windows: 不应有 macOS 专有字体', mac.length?`矛盾! ${mac.length} 个`:'无',
+        mac.length?'fail':'pass');
+  } else if(uaMac){
+    const r=`${mac.length}/${MAC.length}`;
+    row('声称 macOS: 字体集自洽',
+        nix.length?`矛盾! 有 ${nix.length} 个 Linux 字体`:(mac.length*2>=MAC.length?`合理(${r})`:`偏少: ${r}(真机应命中大部分; 苹果专有字体无自由替身, 属已知上限)`),
+        nix.length?'fail':(mac.length*2>=MAC.length?'pass':'warn'));
+    row('声称 macOS: 不应有 Windows 专有字体', win.length?`矛盾! ${win.length} 个`:'无',
+        win.length?'fail':'pass');
+  }
+})();
+
+// ===================== 23. 屏幕 / DPR 深度交叉 =====================
+sec('23. 屏幕 / DPR 深度交叉 (媒体查询与属性必须对得上)');
+(function(){
+  const d=devicePixelRatio;
+  const mqRes=matchMedia(`(resolution: ${d}dppx)`).matches;
+  const mqWk=matchMedia(`(-webkit-device-pixel-ratio: ${d})`).matches;
+  row('devicePixelRatio 与 resolution 媒体查询一致', mqRes?'一致':'矛盾(只改了属性没改媒体查询!)',
+      mqRes?'pass':'fail');
+  row('devicePixelRatio 与 -webkit-device-pixel-ratio 一致', mqWk?'一致':'矛盾!', mqWk?'pass':'fail');
+  // 媒体查询也能读出屏幕尺寸, 应与 screen.* 对得上
+  const mqW=matchMedia(`(device-width: ${screen.width}px)`).matches;
+  const mqH=matchMedia(`(device-height: ${screen.height}px)`).matches;
+  row('screen 尺寸与 device-width/height 媒体查询一致',
+      (mqW&&mqH)?'一致':`矛盾! (device-width符合=${mqW}, device-height符合=${mqH})`,
+      (mqW&&mqH)?'pass':'fail');
+  // 机型合理性: macOS 菜单栏常驻顶部 → availTop>0; Windows 任务栏在底部 → availTop=0
+  if(uaMac){
+    row('声称 macOS: availTop 应 >0 (菜单栏)', screen.availTop>0?`${screen.availTop}`:'0 (与 macOS 不符)',
+        screen.availTop>0?'pass':'warn');
+  } else if(uaWin){
+    row('声称 Windows: availTop 应为 0', screen.availTop===0?'0':`${screen.availTop} (Windows 任务栏在底部)`,
+        screen.availTop===0?'pass':'warn');
+    row('声称 Windows: availHeight 应小于 height (任务栏)',
+        screen.availHeight<screen.height?`${screen.height-screen.availHeight}px 任务栏`:'无任务栏(可疑)',
+        screen.availHeight<screen.height?'pass':'warn');
+  }
+})();
+
+// ===================== 24. Speech 语音名单 =====================
+sec('24. Speech 语音名单 (getVoices 与所声称 OS 是否对得上)');
+pending.push((async()=>{
+  const uaWin=/Windows/.test(navigator.userAgent);
+  const uaMac=/Mac OS X/.test(navigator.userAgent);
+  // 真 Chrome 首次同步调用返回空, 靠 voiceschanged 补齐 —— 先记下这一次
+  const firstSync = speechSynthesis.getVoices().length;
+  // ★ 名单由 voiceschanged 异步补齐。只做固定窗口轮询会偶发假红旗(实测踩过),
+  //   所以先等事件、再轮询到稳定, 两道保险。
+  if(speechSynthesis.getVoices().length===0){
+    await new Promise(s=>{
+      const done=()=>{ speechSynthesis.removeEventListener('voiceschanged',done); s(); };
+      speechSynthesis.addEventListener('voiceschanged', done);
+      setTimeout(done, 1500);
+    });
+  }
+  let v=[], stable=0;
+  for(let i=0;i<20;i++){
+    const n=speechSynthesis.getVoices();
+    if(n.length===v.length && n.length>0) stable++; else stable=0;
+    v=n; if(stable>=3) break;
+    await new Promise(s=>setTimeout(s,50));
+  }
+  row('首次同步 getVoices() 为空 (真 Chrome 的时序)',
+      firstSync===0?'0 (正常)':`${firstSync} (真 Chrome 首次同步调用是空的)`,
+      firstSync===0?'pass':'warn');
+  // ★ 核心: 空名单是真机不可能的形态 —— 任何真 Windows 都带 Microsoft David/Zira
+  if(uaWin||uaMac){
+    row(`声称 ${uaWin?'Windows':'macOS'}: 语音名单非空`,
+        v.length>0?`${v.length} 个`:'0 个 —— 真机不可能, 一行 JS 即可识别',
+        v.length>0?'pass':'fail');
+  } else {
+    row('语音数量', `${v.length} 个`, null);
+  }
+  if(v.length){
+    const names=v.map(x=>x.name);
+    row('voiceURI 与 name 同值 (Chromium 的取值路径)',
+        v.every(x=>x.voiceURI===x.name)?'一致':'不一致(与 Chromium 实现不符)',
+        v.every(x=>x.voiceURI===x.name)?'pass':'fail');
+    row('default 语音有且只有一个',
+        v.filter(x=>x.default).length===1?'1 个':`${v.filter(x=>x.default).length} 个`,
+        v.filter(x=>x.default).length===1?'pass':'warn');
+    // 归属: 声称 Windows 就该是 Microsoft SAPI 语音, 不该冒出 Linux 的 espeak
+    if(uaWin){
+      const ms=names.filter(n=>/^Microsoft /.test(n)).length;
+      row('声称 Windows: 语音都是 Microsoft SAPI',
+          ms===names.length?names.map(n=>n.split(' - ')[0]).join(', ')
+                           :`仅 ${ms}/${names.length} 个是 Microsoft`,
+          ms===names.length?'pass':'fail');
+      const nix=names.filter(n=>/espeak|festival|pico|Default$|^eSpeak/i.test(n));
+      row('声称 Windows: 无 Linux 语音引擎痕迹',
+          nix.length===0?'无':`检出 ${nix.join(', ')}`, nix.length===0?'pass':'fail');
+    }
+    // 语言归属: 默认语音的语言应与 navigator.language 同源
+    const primary = (navigator.language||'en').split('-')[0].toLowerCase();
+    const def = v.find(x=>x.default) || v[0];
+    const defPrimary = (def.lang||'').split('-')[0].toLowerCase();
+    row('默认语音语言与 navigator.language 同源',
+        defPrimary===primary?`${def.lang} ↔ ${navigator.language}`
+                            :`${def.lang} vs ${navigator.language} (不同源)`,
+        defPrimary===primary?'pass':'warn');
+    row('语音清单', names.map(n=>n.split(' - ')[0]).join(' / '), null);
+  }
+})());
+
+// ===================== 25. Geolocation 与时区一致性 =====================
+sec('25. Geolocation (需授权; 拒绝则跳过 —— 坐标必须与时区同源)');
+pending.push((async()=>{
+  if(!navigator.geolocation){ row('Geolocation API','不存在(异常)','fail'); return; }
+  const st = await navigator.permissions.query({name:'geolocation'})
+                   .then(s=>s.state).catch(()=>'unknown');
+  row('权限状态', st, null);
+  if(st!=='granted'){
+    row('坐标 ↔ 时区一致性', '未授权, 跳过 (授权后重新加载本页即可检查)', 'warn');
+    return;
+  }
+  const t0=performance.now();
+  const r = await new Promise(res=>{
+    let done=false;
+    const timer=setTimeout(()=>{ if(!done){done=true;res({e:'超时'});} },4000);
+    navigator.geolocation.getCurrentPosition(
+      p=>{ if(done)return; done=true; clearTimeout(timer); res({p}); },
+      e=>{ if(done)return; done=true; clearTimeout(timer); res({e:'code='+e.code}); },
+      {timeout:3500, maximumAge:0});
+  });
+  if(!r.p){ row('取坐标', r.e, 'warn'); return; }
+  const ms=Math.round(performance.now()-t0);
+  const c=r.p.coords;
+  // 桌面无 GPS 的真机: altitude/altitudeAccuracy/heading/speed 全为 null
+  const nulls=[c.altitude,c.altitudeAccuracy,c.heading,c.speed].every(x=>x===null);
+  row('altitude/heading/speed 均为 null (桌面无 GPS 的形态)',
+      nulls?'是':'否 —— 桌面机不该有这些值', nulls?'pass':'fail');
+  // 定位耗时: 真机要走 WiFi 扫描 + 网络请求, 0ms 返回不真实
+  row('定位耗时', ms>=30?`${ms}ms`:`${ms}ms —— 过快, 真机网络定位不可能是 0`,
+      ms>=30?'pass':'warn');
+  // ★ 坐标 ↔ 时区: 经度 ≈ UTC偏移 × 15°, 容差 ±35°(时区边界不规则)
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const offMin = -new Date().getTimezoneOffset();      // 分钟, 东正
+  const expLon = (offMin/60)*15;
+  let d = Math.abs(c.longitude - expLon); if(d>180) d = 360-d;
+  row('坐标经度与时区同源',
+      d<=35?`经度 ${c.longitude.toFixed(2)}° ↔ ${tz} (期望≈${expLon.toFixed(0)}°)`
+           :`经度 ${c.longitude.toFixed(2)}° 与 ${tz} 相差 ${d.toFixed(0)}° —— 自报矛盾`,
+      d<=35?'pass':'fail');
+  row('坐标', `${c.latitude.toFixed(4)}, ${c.longitude.toFixed(4)} (精度 ${c.accuracy}m)`, null);
+})());
+
+// ===================== 汇总 =====================
+let _finalized=false;
+function finalize(){
+  if(_finalized) return; _finalized=true;
+  const scoreEl=document.getElementById('score');
+  const cls = fails===0?(warns===0?'pass':'warn'):'fail';
+  scoreEl.innerHTML = `SCORE: <span class="${cls}">${fails} 红旗 / ${warns} 警告 / ${checks} 项</span> ` +
+    (fails===0?(warns===0?'—— 完美, 零破绽':'—— 干净, 仅次要警告'):'—— 有露馅项, 见红色');
+  window.__DETECT_RESULT__={fails,warns,checks};
+  document.title=`DETECT fails=${fails} warns=${warns} checks=${checks}`;
+  // 回报给靶站流量分析(/report)
+  try{ fetch('/report',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({fails,warns,checks,ja4:window.__JA4__||'',ua:navigator.userAgent})}); }catch(e){}
+}
+Promise.allSettled(pending).then(()=>setTimeout(finalize,100));
+setTimeout(finalize, 6000);  // 兜底(需容纳第 25 章授权后的定位查询)
+</script>
+</body></html>

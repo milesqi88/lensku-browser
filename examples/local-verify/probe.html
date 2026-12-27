@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Lensku Browser — Local Synthetic Verification Probe</title>
+  <style>
+    body { font-family: monospace; background: #111; color: #e6e6e6; padding: 20px; }
+    pre { background: #1c1c1c; padding: 14px; border-radius: 6px; overflow: auto; }
+  </style>
+</head>
+<body>
+  <h2>Lensku Browser — Local Verification Probe (Zero External Network)</h2>
+  <pre id="out">Collecting...</pre>
+  <script>
+  (async () => {
+    async function sha256Hex(bytes) {
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      return Array.from(new Uint8Array(digest))
+        .map(b => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    const enc = new TextEncoder();
+    const out = {
+      ua: navigator.userAgent,
+      platform: navigator.platform,
+      hardwareConcurrency: navigator.hardwareConcurrency,
+      webdriver: navigator.webdriver,
+      outerWidth: window.outerWidth,
+      outerHeight: window.outerHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      isSecureContext: window.isSecureContext,
+    };
+
+    // 1. Worker consistency (patch 0001 + 0006)
+    try {
+      const workerCode = "postMessage({hc: navigator.hardwareConcurrency, platform: navigator.platform});";
+      const w = new Worker(URL.createObjectURL(new Blob([workerCode], { type: "text/javascript" })));
+      out.worker = await new Promise((resolve, reject) => {
+        w.onmessage = e => resolve(e.data);
+        w.onerror = e => reject(e.message);
+        setTimeout(() => reject("worker timeout"), 5000);
+      });
+    } catch (e) {
+      out.workerError = String(e);
+    }
+
+    // 2. HTTP Client Hints echoed by local server + JS userAgentData (patch 0006)
+    try {
+      const hdrResp = await fetch("/headers", { cache: "no-store" });
+      out.httpHeaders = await hdrResp.json();
+    } catch (e) {
+      out.httpHeadersError = String(e);
+    }
+    try {
+      const he = await navigator.userAgentData.getHighEntropyValues([
+        "platform", "platformVersion", "architecture", "bitness", "fullVersionList"
+      ]);
+      out.uach = {
+        brands: navigator.userAgentData.brands,
+        platform: he.platform,
+        platformVersion: he.platformVersion,
+        architecture: he.architecture,
+        bitness: he.bitness,
+        fullVersionList: he.fullVersionList,
+      };
+    } catch (e) {
+      out.uachError = String(e);
+    }
+
+    // 3. Canvas 3-path verification: toDataURL (0003), getImageData (0010), toBlob (0017)
+    const c = document.createElement("canvas");
+    c.width = 220;
+    c.height = 60;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.textBaseline = "top";
+    ctx.font = "16px sans-serif";
+    ctx.fillStyle = "#ff6600";
+    ctx.fillRect(0, 0, 220, 60);
+    ctx.fillStyle = "#006699";
+    ctx.fillText("Lensku Browser Wave-1", 10, 14);
+    ctx.strokeStyle = "rgba(20, 160, 90, 0.85)";
+    ctx.beginPath();
+    ctx.arc(185, 30, 18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    const dataUrl = c.toDataURL("image/png");
+    const imgData = ctx.getImageData(0, 0, 220, 60).data;
+    const blob = await new Promise(res => c.toBlob(res, "image/png"));
+    const blobBytes = new Uint8Array(await blob.arrayBuffer());
+    const dataUrlB64 = dataUrl.split(",", 2)[1];
+    const dataUrlBin = Uint8Array.from(atob(dataUrlB64), ch => ch.charCodeAt(0));
+
+    out.canvas = {
+      width: 220,
+      height: 60,
+      toDataUrlSha256: await sha256Hex(dataUrlBin),
+      toBlobSha256: await sha256Hex(blobBytes),
+      getImageDataSha256: await sha256Hex(imgData),
+      toDataUrlEqualsToBlobBytes: dataUrlBin.length === blobBytes.length &&
+        dataUrlBin.every((v, i) => v === blobBytes[i]),
+      // Send base64 PNG + raw RGBA so Python can cross-check decoded PNG pixels vs getImageData
+      dataUrlB64: dataUrlB64,
+      imageDataRgbSampleHash: await sha256Hex(imgData),
+    };
+
+    // Decode toDataURL PNG back into an offscreen bitmap (without extra noise) to check dimensions
+    // and send raw imageData bytes encoded as base64 for exact pixel-by-pixel check in Python.
+    let binStr = "";
+    for (let i = 0; i < imgData.length; i += 0x8000) {
+      binStr += String.fromCharCode.apply(null, imgData.subarray(i, i + 0x8000));
+    }
+    out.canvas.imageDataB64 = btoa(binStr);
+
+    // 4. WebGL vendor/renderer (0004) + readPixels (0011)
+    try {
+      const wc = document.createElement("canvas");
+      wc.width = 64;
+      wc.height = 64;
+      const gl = wc.getContext("webgl", { preserveDrawingBuffer: true });
+      if (gl) {
+        const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+        gl.clearColor(0.2, 0.4, 0.6, 1.0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const px = new Uint8Array(64 * 64 * 4);
+        gl.readPixels(0, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        out.webgl = {
+          available: true,
+          vendor: dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : null,
+          renderer: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : null,
+          readPixelsSha256: await sha256Hex(px),
+        };
+      } else {
+        out.webgl = { available: false };
+      }
+    } catch (e) {
+      out.webgl = { available: false, error: String(e) };
+    }
+
+    // 5. AudioContext time-domain (0005) + AnalyserNode frequency-domain (0012)
+    try {
+      const oc = new OfflineAudioContext(1, 4096, 44100);
+      const osc = oc.createOscillator();
+      osc.type = "triangle";
+      osc.frequency.value = 440;
+      const an = oc.createAnalyser();
+      an.fftSize = 2048;
+      osc.connect(an);
+      an.connect(oc.destination);
+      osc.start(0);
+      const buf = await oc.startRendering();
+      const ch = buf.getChannelData(0);
+      const cp = new Float32Array(buf.length);
+      buf.copyFromChannel(cp, 0);
+      const freq = new Float32Array(an.frequencyBinCount);
+      an.getFloatFrequencyData(freq);
+      out.audio = {
+        channelDataSha256: await sha256Hex(new Uint8Array(ch.buffer)),
+        copyFromChannelSha256: await sha256Hex(new Uint8Array(cp.buffer)),
+        analyserSha256: await sha256Hex(new Uint8Array(freq.buffer)),
+      };
+    } catch (e) {
+      out.audioError = String(e);
+    }
+
+    document.getElementById("out").textContent = JSON.stringify(
+      { ...out, canvas: { ...out.canvas, dataUrlB64: "(omitted)", imageDataB64: "(omitted)" } },
+      null,
+      2
+    );
+
+    await fetch("/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(out),
+    });
+  })();
+  </script>
+</body>
+</html>

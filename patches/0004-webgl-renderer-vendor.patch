@@ -1,0 +1,54 @@
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 172759394d..7d1700317e 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -30,6 +30,7 @@
+ 
+ #include "base/bit_cast.h"
+ #include "base/byte_size.h"
++#include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/feature_list.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -203,6 +204,19 @@ unsigned WebGLRenderingContextBase::max_active_webgl_contexts_on_worker_ = 0;
+ 
+ namespace {
+ 
++// [lensku-browser patch] 读取字符串型指纹参数(如 --fp-webgl-renderer). 未设或空返回
++// false, 调用方回退真实值.
++bool GetFpStringSwitch(const char* switch_name, String* out) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch(switch_name))
++    return false;
++  std::string v = cmd->GetSwitchValueASCII(switch_name);
++  if (v.empty())
++    return false;
++  *out = String::FromUtf8(v);
++  return true;
++}
++
+ enum class WebGLANGLEImplementation {
+   // These values are persisted to logs. Entries should not be renumbered and
+   // numeric values should never be reused.
+@@ -4101,6 +4115,10 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedRendererWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        // [lensku-browser patch] 伪造显卡 renderer 字符串, 未设则用真实值.
++        String fp_renderer;
++        if (GetFpStringSwitch("fp-webgl-renderer", &fp_renderer))
++          return WebGLAny(script_state, fp_renderer);
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_RENDERER)));
+       }
+@@ -4110,6 +4128,10 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       return ScriptValue::CreateNull(script_state->GetIsolate());
+     case WebGLDebugRendererInfo::kUnmaskedVendorWebgl:
+       if (ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++        // [lensku-browser patch] 伪造显卡 vendor 字符串, 未设则用真实值.
++        String fp_vendor;
++        if (GetFpStringSwitch("fp-webgl-vendor", &fp_vendor))
++          return WebGLAny(script_state, fp_vendor);
+         return WebGLAny(script_state,
+                         String(ContextGL()->GetString(GL_VENDOR)));
+       }

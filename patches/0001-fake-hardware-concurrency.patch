@@ -1,0 +1,31 @@
+diff --git a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+index f5c0db2d1b..58c4a192f2 100644
+--- a/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
++++ b/third_party/blink/renderer/core/frame/navigator_concurrent_hardware.cc
+@@ -4,11 +4,26 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
+ 
++#include "base/command_line.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/system/sys_info.h"
+ 
+ namespace blink {
+ 
+ unsigned NavigatorConcurrentHardware::hardwareConcurrency() const {
++  // [lensku-browser patch] 按 per-profile 命令行参数 --fp-hardware-concurrency
++  // 伪造 CPU 核心数指纹; 未指定则回退到真实核心数.
++  // 改在基类源头: Navigator(主线程) 与 WorkerNavigator(Worker) 都继承本基类,
++  // 故两处天然一致, 无 JS 注入的 hook 破绽.
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (cmd->HasSwitch("fp-hardware-concurrency")) {
++    unsigned value = 0;
++    if (base::StringToUint(
++            cmd->GetSwitchValueASCII("fp-hardware-concurrency"), &value) &&
++        value > 0) {
++      return value;
++    }
++  }
+   return static_cast<unsigned>(base::SysInfo::NumberOfProcessors());
+ }
+ 

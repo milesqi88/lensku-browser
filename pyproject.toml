@@ -1,0 +1,34 @@
+[project]
+name = "lensku-browser"
+version = "0.1.0"
+description = "Lensku Browser (Wave 1) — Source-available Chromium 149 anti-detection patches, Profile Manager, and local verification suite"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE" }
+authors = [{ name = "MilesQi", email = "hi@milesqi.com" }]
+
+# Keep runtime dependencies minimal:
+#   1. `src/device_profiles.py` uses Python stdlib ONLY (zero third-party dependencies).
+#   2. The two packages below are only required by CDP verification/regression tools:
+#      - websocket-client (Apache-2.0): CDP connection for selfcheck & fp-regress
+#      - pillow (MIT-CMU): PNG decoding for pixel-level Canvas cross-checks
+dependencies = [
+    "websocket-client>=1.7",
+    "pillow>=10.0",
+]
+
+[project.scripts]
+lensku-browser = "lensku_browser:main"
+
+[project.urls]
+Homepage = "https://lensku.com/browser/"
+Repository = "https://github.com/milesqi88/lensku-browser"
+License = "https://lensku.com/license/"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["lensku_browser"]
+packages = ["src"]

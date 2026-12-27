@@ -1,0 +1,22 @@
+diff --git a/content/browser/renderer_host/render_process_host_impl.cc b/content/browser/renderer_host/render_process_host_impl.cc
+index 744efa3941..774f81a3df 100644
+--- a/content/browser/renderer_host/render_process_host_impl.cc
++++ b/content/browser/renderer_host/render_process_host_impl.cc
+@@ -3793,6 +3793,17 @@ void RenderProcessHostImpl::PropagateBrowserCommandLineToRenderer(
+   // Propagate the following switches to the renderer command line (along
+   // with any associated values) if present in the browser command line.
+   static const char* const kSwitchNames[] = {
++      // [lensku-browser patch] 把指纹伪造参数转发给渲染进程, 否则 blink 读不到.
++      "fp-hardware-concurrency",
++      "fp-seed",
++      "fp-webgl-renderer",
++      "fp-webgl-vendor",
++      "fp-platform",
++      "fp-ua-platform",
++      "fp-ua-platform-version",
++      "fp-ua-arch",
++      "fp-ua-bitness",
++      "fp-webrtc-policy",
+       switches::kDisableInProcessStackTraces,
+       sandbox::policy::switches::kDisableLandlockSandbox,
+       sandbox::policy::switches::kDisableSeccompFilterSandbox,

@@ -1,0 +1,38 @@
+diff --git a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+index 8c62905871..0033ed356e 100644
+--- a/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
++++ b/third_party/blink/renderer/modules/peerconnection/peer_connection_dependency_factory.cc
+@@ -11,6 +11,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
+@@ -1065,6 +1066,25 @@ PeerConnectionDependencyFactory::CreatePortAllocator(
+       Platform::Current()->GetWebRTCRendererPreferences(
+           web_frame, &webrtc_ip_handling_policy, &min_port, &max_port,
+           &allow_mdns_obfuscation);
++      // [lensku-browser patch] 直接读转发到渲染进程的 --fp-webrtc-policy, 在源头强制
++      // WebRTC IP 策略, 不依赖内置开关经浏览器进程的 renderer preferences 插桩,
++      // 保证防泄漏一定生效.
++      {
++        const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++        if (cmd->HasSwitch("fp-webrtc-policy")) {
++          std::string v = cmd->GetSwitchValueASCII("fp-webrtc-policy");
++          if (v == "default_public_interface_only") {
++            webrtc_ip_handling_policy =
++                mojom::blink::WebRtcIpHandlingPolicy::kDefaultPublicInterfaceOnly;
++          } else {
++            // 兜底 fail-closed: 显式给了开关却是未知/空取值时, 按最严策略处理,
++            // 宁可过度限制也绝不泄漏本机 IP(上层 device_profiles 已白名单校验,
++            // 此处是内核层的第二道防线)。
++            webrtc_ip_handling_policy =
++                mojom::blink::WebRtcIpHandlingPolicy::kDisableNonProxiedUdp;
++          }
++        }
++      }
+       DVLOG(1) << "Active WebRtcIPHandlingPolicy: "
+                << ToString(webrtc_ip_handling_policy);
+       // TODO(guoweis): |enable_multiple_routes| should be renamed to

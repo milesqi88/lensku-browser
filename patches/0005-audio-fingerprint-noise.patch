@@ -1,0 +1,124 @@
+diff --git a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
+index e70eacc2a3..f4c25a6054 100644
+--- a/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
++++ b/third_party/blink/renderer/modules/webaudio/audio_buffer.cc
+@@ -30,6 +30,7 @@
+ 
+ #include <memory>
+ 
++#include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/containers/span.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_audio_buffer_options.h"
+@@ -52,6 +53,32 @@ DOMFloat32Array* CreateFloat32ArrayOrNull(
+              : DOMFloat32Array::CreateUninitializedOrNull(length);
+ }
+ 
++// [lensku-browser patch] 读 --fp-seed 并 FNV-1a 哈希为 64 位; 未设返回 false.
++bool GetAudioSeed(uint64_t* out_seed) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch("fp-seed"))
++    return false;
++  std::string s = cmd->GetSwitchValueASCII("fp-seed");
++  if (s.empty())
++    return false;
++  uint64_t h = 1469598103934665603ULL;
++  for (unsigned char ch : s) {
++    h ^= ch;
++    h *= 1099511628211ULL;
++  }
++  // 与 canvas 区分子域(异或不同常量), 避免不同指纹面共用同一 PRNG 序列.
++  h ^= 0x00A0D1051C0FFEEEULL;
++  *out_seed = h ? h : 1ULL;
++  return true;
++}
++
++uint64_t SplitMix64Audio(uint64_t x) {
++  x += 0x9E3779B97F4A7C15ULL;
++  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
++  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
++  return x ^ (x >> 31);
++}
++
+ }  // namespace
+ 
+ AudioBuffer* AudioBuffer::Create(unsigned number_of_channels,
+@@ -213,6 +240,10 @@ NotShared<DOMFloat32Array> AudioBuffer::getChannelData(
+     return NotShared<DOMFloat32Array>(nullptr);
+   }
+ 
++  // [lensku-browser patch] 仅在此 JS 绑定入口(2参版)加噪; 内部渲染管线走下面的
++  // 1参版, 不触发, 避免噪声被后续渲染覆盖. 幂等: 只加一次.
++  MaybeApplyFingerprintNoise();
++
+   return getChannelData(channel_index);
+ }
+ 
+@@ -224,6 +255,34 @@ NotShared<DOMFloat32Array> AudioBuffer::getChannelData(unsigned channel_index) {
+   return NotShared<DOMFloat32Array>(channels_[channel_index].Get());
+ }
+ 
++void AudioBuffer::MaybeApplyFingerprintNoise() {
++  if (fp_noise_applied_)
++    return;
++  uint64_t seed = 0;
++  if (!GetAudioSeed(&seed)) {
++    fp_noise_applied_ = true;  // 无 seed 也标记, 避免每次重复判断.
++    return;
++  }
++  for (unsigned c = 0; c < channels_.size(); ++c) {
++    DOMFloat32Array* array = channels_[c].Get();
++    if (!array)
++      continue;
++    base::span<float> data = array->AsSpan();
++    for (size_t i = 0; i < data.size(); ++i) {
++      const uint64_t rnd =
++          SplitMix64Audio(seed ^ ((static_cast<uint64_t>(c) << 40) ^
++                                  (i * 0x9E3779B97F4A7C15ULL)));
++      // 归一化到 [-1,1), 乘以 1e-3 → 相对幅度最大 0.1% 的微扰(审计前注释误写 1e-5).
++      const double unit = (static_cast<double>(rnd >> 11) /
++                           static_cast<double>(1ULL << 53)) *
++                              2.0 -
++                          1.0;
++      data[i] = static_cast<float>(data[i] * (1.0 + unit * 1e-3));
++    }
++  }
++  fp_noise_applied_ = true;
++}
++
+ void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
+                                   int32_t channel_number,
+                                   ExceptionState& exception_state) {
+@@ -251,6 +310,10 @@ void AudioBuffer::copyFromChannel(NotShared<DOMFloat32Array> destination,
+     return;
+   }
+ 
++  // [lensku-browser patch] 与 getChannelData 走同一原地幂等加噪, 保证 copyFromChannel
++  // 读到的数据与 getChannelData 一致(否则多路径交叉比对 data!=copy 判为不一致).
++  MaybeApplyFingerprintNoise();
++
+   base::span<const float> src = channels_[channel_number].Get()->AsSpan();
+   base::span<float> dst = destination->AsSpan();
+ 
+diff --git a/third_party/blink/renderer/modules/webaudio/audio_buffer.h b/third_party/blink/renderer/modules/webaudio/audio_buffer.h
+index ded499af2f..444cc9711e 100644
+--- a/third_party/blink/renderer/modules/webaudio/audio_buffer.h
++++ b/third_party/blink/renderer/modules/webaudio/audio_buffer.h
+@@ -118,10 +118,17 @@ class MODULES_EXPORT AudioBuffer final : public ScriptWrappable {
+  private:
+   bool CreatedSuccessfully(unsigned desired_number_of_channels) const;
+ 
++  // [lensku-browser patch] 若设了 --fp-seed, 首次读取时对所有声道样本原地加一次
++  // 确定性微扰(幂等: 只加一次, 避免多次 getChannelData 叠加).
++  void MaybeApplyFingerprintNoise();
++
+   float sample_rate_;
+   uint32_t length_;
+ 
+   HeapVector<Member<DOMFloat32Array>> channels_;
++
++  // [lensku-browser patch] 指纹噪声是否已施加, 保证幂等.
++  bool fp_noise_applied_ = false;
+ };
+ 
+ // Shared data that audio threads can hold onto.

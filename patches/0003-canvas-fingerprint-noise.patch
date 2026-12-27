@@ -1,0 +1,173 @@
+diff --git a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+index c76f6553e1..1360ea936a 100644
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -32,17 +32,139 @@
+ 
+ #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
+ 
++#include <cstring>
++
++#include "base/command_line.h"
+ #include "base/compiler_specific.h"
+ #include "base/memory/ptr_util.h"
+ #include "third_party/blink/renderer/platform/image-encoders/image_encoder_utils.h"
+ #include "third_party/blink/renderer/platform/wtf/text/base64.h"
+ #include "third_party/blink/renderer/platform/wtf/text/strcat.h"
++#include "third_party/skia/include/core/SkData.h"
+ #include "third_party/skia/include/core/SkImage.h"
+ #include "third_party/skia/include/core/SkSurface.h"
+ #include "ui/gfx/skia_span_util.h"
+ 
+ namespace blink {
+ 
++namespace {
++
++// [lensku-browser patch] Canvas 指纹防护: 读回像素时按 --fp-seed 派生的确定性噪声
++// 对 RGB 通道做 ±1 微扰. 肉眼不可见, 但 toDataURL/toBlob 的哈希随 seed 改变;
++// 同一 seed 每次结果完全一致(真实设备指纹稳定), 不同 seed 互不相同.
++
++// 读取 --fp-seed 并 FNV-1a 哈希成 64 位种子; 未指定返回 false(不加噪声).
++bool GetCanvasSeed(uint64_t* out_seed) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch("fp-seed"))
++    return false;
++  std::string s = cmd->GetSwitchValueASCII("fp-seed");
++  if (s.empty())
++    return false;
++  uint64_t h = 1469598103934665603ULL;  // FNV offset basis
++  for (unsigned char ch : s) {
++    h ^= ch;
++    h *= 1099511628211ULL;  // FNV prime
++  }
++  *out_seed = h ? h : 1ULL;
++  return true;
++}
++
++uint64_t SplitMix64(uint64_t x) {
++  x += 0x9E3779B97F4A7C15ULL;
++  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
++  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
++  return x ^ (x >> 31);
++}
++
++// ============================================================================
++// [lensku-browser patch] Canvas 指纹噪声 —— 位置相关稀疏扰动(2026-08-29 重设计, 审计第三轮)
++//
++// 变换: 由 (seed, 画布绝对坐标 px/py) 派生哈希; ~1/32 的**像素**被选中, 其三个颜色通道
++//   一起 ±1(同符号), 其余像素不动。变化 ≤1、密度约 3%, 肉眼不可见、PNG 几乎不涨; alpha 不动。
++//
++// 为什么从「值键幂等」改成「位置相关」(审计第三轮 high):
++//   旧式 out=(v&0xFE)|bit(seed,v>>1) 保留高 7 位, 追踪器做 hash(pixel>>1) 即可**完全剥离**噪声,
++//   还原出与 seed 无关、跨所有档案恒定、等于宿主真实 GPU 渲染的画布哈希 —— 直接击穿
++//   「每档案=不可关联的独立机器」。位置相关后同一物理像素在不同档案扰动位置不同,
++//   pixel>>1 / 精确哈希都关联不上(实测 hash(pixel>>1) 跨 seed 各不相同)。
++//
++// ★ 为什么**不**按通道加键(必须通道无关): getImageData 的像素缓冲是 RGBA(字节0=R), 而本
++//   文件 EncodeImage 的 N32 缓冲在 x86 上是 BGRA(字节0=B)。若把"第几个字节"当通道号喂进哈希,
++//   两条路径会把噪声分别加到 R 和 B 上 → 同一物理像素两路结果不一致, 被 getImageData↔toDataURL
++//   交叉比对识破(2026-08-29 实测 590 像素不一致就是这么来的)。故三通道共用同一 (px,py) 选择位
++//   与同一 ±1, 对字节序天然免疫 —— 这也是旧「值键幂等」设计当年通道无关的原因, 不可重蹈。
++//
++// 代价与残余(诚实记录, 相比旧式):
++//   · 不再幂等: getImageData→putImageData→再读会叠加噪声(往返不再逐位一致)。
++//   · 纯色区不再完全均匀: 稀疏 ±1 点掉极少数像素(约 3%)。
++//   · 根本残余: 微幅扰动抵抗不了"邻域中值/感知哈希"这类粗粒度剥离(纯色区可被还原);
++//     真不可剥需大幅=肉眼可见, 或 per-session 换钥匙(与"每档案跨会话恒定"冲突, 不可用)。
++//     即门槛从"一行 pixel>>1"抬到"需中值/感知哈希且仅纯色区", 纹理区(指纹画布主体)仍难剥。
++//
++// ★ 必须按**画布绝对坐标**寻址: getImageData(子矩形) 用 (原点+局部) 的绝对坐标, 整幅编码
++//   用 (x,y), 二者对同一物理像素得到相同扰动才不被交叉比对识破。
++// ★ 同一变换在 base_rendering_context_2d.cc(getImageData, 画布坐标)与
++//   webgl_rendering_context_base.cc(readPixels, 帧缓冲坐标)各有等价副本, 三处逐位一致。
++// ============================================================================
++inline uint8_t FarbleByte(uint64_t seed, int px, int py, uint8_t v) {
++  const uint64_t h = SplitMix64(
++      seed ^ (static_cast<uint64_t>(px) * 0x9E3779B97F4A7C15ULL) ^
++      (static_cast<uint64_t>(py) * 0xC2B2AE3D27D4EB4FULL));
++  if ((h & 0x1Fu) != 0u)  // ~31/32 不动(密度约 3%): 位置相关稀疏, pixel>>1 无法还原
++    return v;
++  const int nv = static_cast<int>(v) + ((h & 0x20u) ? 1 : -1);
++  return static_cast<uint8_t>(nv < 0 ? 0 : (nv > 255 ? 255 : nv));
++}
++
++// 对 32bpp(N32: RGBA/BGRA, alpha 在第4字节) 像素的三个颜色通道做上述变换,
++// 不动 alpha. 仅当像素格式为 4 字节时处理.
++void ApplyCanvasNoise(const SkPixmap& pm, uint64_t seed) {
++  if (pm.info().bytesPerPixel() != 4)
++    return;
++  // 用 span 安全访问像素内存(Chromium 禁裸指针运算).
++  base::span<uint8_t> bytes = gfx::SkPixmapToWritableSpan(pm);
++  if (bytes.empty())
++    return;
++  const int w = pm.width();
++  const int h = pm.height();
++  const size_t row_bytes = pm.rowBytes();
++  for (int y = 0; y < h; ++y) {
++    for (int x = 0; x < w; ++x) {
++      const size_t off =
++          static_cast<size_t>(y) * row_bytes + static_cast<size_t>(x) * 4u;
++      bytes[off] = FarbleByte(seed, x, y, bytes[off]);
++      bytes[off + 1] = FarbleByte(seed, x, y, bytes[off + 1]);
++      bytes[off + 2] = FarbleByte(seed, x, y, bytes[off + 2]);
++    }
++  }
++}
++
++// 若设了 --fp-seed, 拷贝一份可写像素副本并加噪, 经 keepalive 持有其内存,
++// 通过 out 返回指向副本的 pixmap; 否则返回 false(调用方用原 pixmap 编码).
++bool MaybeFarbleCopy(const SkPixmap& src,
++                     SkPixmap* out,
++                     sk_sp<SkData>* keepalive) {
++  uint64_t seed = 0;
++  if (!GetCanvasSeed(&seed))
++    return false;
++  if (src.info().isEmpty() || src.info().bytesPerPixel() != 4)
++    return false;
++  const size_t size = src.computeByteSize();
++  if (size == 0 || !src.addr())
++    return false;
++  sk_sp<SkData> data = SkData::MakeUninitialized(size);
++  SkPixmap copy(src.info(), data->writable_data(), src.rowBytes());
++  // 用 span 拷贝(禁 memcpy), 再在副本上加噪.
++  gfx::SkPixmapToWritableSpan(copy).copy_from(gfx::SkPixmapToSpan(src));
++  ApplyCanvasNoise(copy, seed);
++  *out = copy;
++  *keepalive = std::move(data);
++  return true;
++}
++
++}  // namespace
++
+ ImageDataBuffer::ImageDataBuffer(scoped_refptr<StaticBitmapImage> image) {
+   if (!image)
+     return;
+@@ -130,14 +252,26 @@ base::span<const uint8_t> ImageDataBuffer::PixelData() const {
+ bool ImageDataBuffer::EncodeImage(const ImageEncodingMimeType mime_type,
+                                   const double& quality,
+                                   Vector<unsigned char>* encoded_image) const {
+-  return ImageEncoder::Encode(encoded_image, pixmap_, mime_type, quality);
++  // [lensku-browser patch] 编码前对副本加 Canvas 噪声(覆盖 toBlob 等路径).
++  SkPixmap encode_pixmap = pixmap_;
++  sk_sp<SkData> keepalive;
++  SkPixmap farbled;
++  if (MaybeFarbleCopy(pixmap_, &farbled, &keepalive))
++    encode_pixmap = farbled;
++  return ImageEncoder::Encode(encoded_image, encode_pixmap, mime_type, quality);
+ }
+ 
+ String ImageDataBuffer::ToDataURL(const ImageEncodingMimeType mime_type,
+                                   const double& quality) const {
+   DCHECK(is_valid_);
+   Vector<unsigned char> result;
+-  if (!ImageEncoder::Encode(&result, pixmap_, mime_type, quality)) {
++  // [lensku-browser patch] 编码前对副本加 Canvas 噪声(覆盖 toDataURL 路径).
++  SkPixmap encode_pixmap = pixmap_;
++  sk_sp<SkData> keepalive;
++  SkPixmap farbled;
++  if (MaybeFarbleCopy(pixmap_, &farbled, &keepalive))
++    encode_pixmap = farbled;
++  if (!ImageEncoder::Encode(&result, encode_pixmap, mime_type, quality)) {
+     return "data:,";
+   }
+   return StrCat({"data:", ImageEncoderUtils::MimeTypeName(mime_type),

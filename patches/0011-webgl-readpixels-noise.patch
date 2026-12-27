@@ -1,0 +1,89 @@
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 7d1700317e..9e2fc07490 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -217,6 +217,49 @@ bool GetFpStringSwitch(const char* switch_name, String* out) {
+   return true;
+ }
+ 
++// [lensku-browser patch] WebGL readPixels 噪声用的种子/PRNG。
++// 与 Canvas(image_data_buffer.cc / base_rendering_context_2d.cc)使用**同一个**
++// FNV-1a(--fp-seed) 与 SplitMix64, 且噪声按画布绝对坐标寻址 —— 这样同一物理像素
++// 在 readPixels 与 toDataURL 两条路径上得到相同扰动, 不会因不一致被交叉比对识破。
++bool GetWebGLPixelSeed(uint64_t* out_seed) {
++  const base::CommandLine* cmd = base::CommandLine::ForCurrentProcess();
++  if (!cmd->HasSwitch("fp-seed"))
++    return false;
++  std::string s = cmd->GetSwitchValueASCII("fp-seed");
++  if (s.empty())
++    return false;
++  uint64_t h = 1469598103934665603ULL;  // FNV offset basis
++  for (unsigned char ch : s) {
++    h ^= ch;
++    h *= 1099511628211ULL;  // FNV prime
++  }
++  *out_seed = h ? h : 1ULL;
++  return true;
++}
++
++uint64_t SplitMix64WebGLPixel(uint64_t x) {
++  x += 0x9E3779B97F4A7C15ULL;
++  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9ULL;
++  x = (x ^ (x >> 27)) * 0x94D049BB133111EBULL;
++  return x ^ (x >> 31);
++}
++
++// 位置相关稀疏 ±1(完整设计与逐位算法见 platform/graphics/image_data_buffer.cc 的 FarbleByte)。
++// 按帧缓冲绝对坐标寻址(readPixels 的 x/y + 局部), **通道无关**(三通道共用同一 (px,py)
++// 选择位与 ±1) → 两次重叠回读在同一物理像素上一致; pixel>>1 无法剥离(位置相关稀疏)。
++// 通道无关与 Canvas 两路逐位一致, 也顺带免疫 RGBA/BGRA 字节序。
++// 注: 键的是 WebGL 帧缓冲(下原点)坐标, 与 2D 画布 toDataURL(上原点) 属不同像素空间,
++// 二者交叉比对的差异是已知边界, 不在此对齐。
++inline uint8_t FarbleByteWebGLPixel(uint64_t seed, int px, int py, uint8_t v) {
++  const uint64_t h = SplitMix64WebGLPixel(
++      seed ^ (static_cast<uint64_t>(px) * 0x9E3779B97F4A7C15ULL) ^
++      (static_cast<uint64_t>(py) * 0xC2B2AE3D27D4EB4FULL));
++  if ((h & 0x1Fu) != 0u)  // ~31/32 不动: 位置相关稀疏, pixel>>1 无法还原
++    return v;
++  const int nv = static_cast<int>(v) + ((h & 0x20u) ? 1 : -1);
++  return static_cast<uint8_t>(nv < 0 ? 0 : (nv > 255 ? 255 : nv));
++}
++
+ enum class WebGLANGLEImplementation {
+   // These values are persisted to logs. Entries should not be renumbered and
+   // numeric values should never be reused.
+@@ -5279,6 +5322,34 @@ void WebGLRenderingContextBase::ReadPixelsHelper(GLint x,
+     }
+     ContextGL()->ReadPixels(x, y, width, height, format, type, data);
+   }
++
++  // [lensku-browser patch] WebGL 像素回读指纹防护: 与 Canvas 同源的位置相关稀疏 ±1 变换。
++  // · 只处理 RGBA/UNSIGNED_BYTE —— readPixels 唯一保证支持、也是指纹脚本实际用的
++  //   格式; 浮点/半浮点回读不动, 避免破坏正常 WebGL 应用。
++  //   RGBA8 每像素 4 字节, 行天然 4 字节对齐, 不受 GL_PACK_ALIGNMENT 补边影响。
++  // · ★ 按帧缓冲绝对坐标 (x+局部, y+局部) 寻址 → 任意重叠子矩形回读在同一物理像素上
++  //   一致, 且 pixel>>1 无法剥离噪声。
++  if (format == GL_RGBA && type == GL_UNSIGNED_BYTE && width > 0 &&
++      height > 0) {
++    uint64_t fp_seed = 0;
++    if (GetWebGLPixelSeed(&fp_seed)) {
++      base::span<uint8_t> px =
++          pixels->ByteSpanMaybeShared().subspan(offset_in_bytes.ValueOrDie());
++      const size_t need =
++          static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
++      const size_t wpx = static_cast<size_t>(width);
++      if (px.size() >= need) {
++        for (size_t i = 0; i + 3 < need; i += 4) {
++          const size_t pidx = i / 4u;
++          const int ax = x + static_cast<int>(pidx % wpx);
++          const int ay = y + static_cast<int>(pidx / wpx);
++          px[i] = FarbleByteWebGLPixel(fp_seed, ax, ay, px[i]);
++          px[i + 1] = FarbleByteWebGLPixel(fp_seed, ax, ay, px[i + 1]);
++          px[i + 2] = FarbleByteWebGLPixel(fp_seed, ax, ay, px[i + 2]);
++        }
++      }
++    }
++  }
+ }
+ 
+ void WebGLRenderingContextBase::RenderbufferStorageImpl(

@@ -1,0 +1,38 @@
+{
+  "fp_version": 1,
+  "generated": "2026-12-27",
+  "seed": "lensku-golden-fixed-seed-wave1",
+  "note": "Run `python3 tools/golden-snapshot.py` to verify fingerprint stability across builds.",
+  "snapshots": {
+    "win-nvidia-rtx3060|en-US,en": {
+      "canvas": "a5c6512d",
+      "imagedata": "6b6750d2",
+      "audio": "1033.63092758",
+      "audio_freq": "-169894.7073",
+      "identity": "5eb0b41c",
+      "uach": "c7c615b8",
+      "webgl_str": "71be31a9",
+      "webgl_px": "a269718e"
+    },
+    "win-amd-rx6600|ja-JP,ja": {
+      "canvas": "a5c6512d",
+      "imagedata": "6b6750d2",
+      "audio": "1033.63092758",
+      "audio_freq": "-169894.7073",
+      "identity": "5eb0b41c",
+      "uach": "c7c615b8",
+      "webgl_str": "4851ce9b",
+      "webgl_px": "a269718e"
+    },
+    "mac-apple-m1|en-US,en": {
+      "canvas": "a5c6512d",
+      "imagedata": "6b6750d2",
+      "audio": "1033.63092758",
+      "audio_freq": "-169894.7073",
+      "identity": "b18b621f",
+      "uach": "21e120ed",
+      "webgl_str": "717aca69",
+      "webgl_px": "a269718e"
+    }
+  }
+}

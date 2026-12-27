@@ -137,4 +137,4 @@ Environment variables:
 
 ## Development Note
 
-Architecture, patch design, and release decisions are human-directed, developed with AI-assisted engineering workflows and validated through real Chromium builds and automated regression tests.
+This project involves AI-assisted development. All changes are verified through real Chromium builds and automated tests.

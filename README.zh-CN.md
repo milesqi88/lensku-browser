@@ -132,3 +132,9 @@ uv run python3 tools/golden-snapshot.py
 - **许可证**：[Lensku Personal Use License 1.0](LICENSE)（**Source Available**，非 OSI 开源）。
 - **上游与第三方声明**：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - **商业 / 组织 / 独立分发授权**：请联系 `hi@milesqi.com` 或访问 [https://lensku.com/license/](https://lensku.com/license/)。
+
+---
+
+## 开发说明
+
+本项目的架构设计、补丁方案与发布决策均由作者主导，开发与文档过程中采用 AI 辅助工程协作，所有变更均经过真实 Chromium 编译与自动化回归测试验证。

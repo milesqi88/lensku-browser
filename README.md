@@ -132,3 +132,9 @@ Environment variables:
 - **License:** [Lensku Personal Use License 1.0](LICENSE) (**Source Available**, not OSI Open Source).
 - **Upstream & Third-Party Notices:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Commercial / Organizational / Redistribution Licensing:** Contact `hi@milesqi.com` or visit [https://lensku.com/license/](https://lensku.com/license/).
+
+---
+
+## Development Note
+
+Architecture, patch design, and release decisions are human-directed, developed with AI-assisted engineering workflows and validated through real Chromium builds and automated regression tests.

@@ -41,6 +41,16 @@ UDD_DIR = store.UDD_DIR
 DEFAULT_DEBUG_PORT = int(os.environ.get("LENSKU_BROWSER_DEBUG_PORT", "9222"))
 
 
+def _require_linux(cmd: str) -> None:
+    if sys.platform != "linux":
+        sys.exit(
+            f"`lensku_browser.py {cmd}` currently requires Linux x64 (Wave 1 uses Linux /proc "
+            f"process leases and POSIX file permissions; detected platform: {sys.platform}).\n"
+            "Run on Ubuntu/Debian x64 or WSL2. On any OS you can still run "
+            "`python3 lensku_browser.py presets` or `python3 tools/lab-server.py`."
+        )
+
+
 def load_profile(name: str) -> DeviceProfile:
     try:
         return store.load(name)
@@ -282,6 +292,8 @@ def main() -> None:
         argv, extra = argv[:cut], argv[cut + 1:]
     args = ap.parse_args(argv)
     args.extra = extra
+    if args.cmd not in ("presets", "selfcheck"):
+        _require_linux(args.cmd)
     args.func(args)
 
 

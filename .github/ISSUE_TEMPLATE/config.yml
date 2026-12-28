@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Commercial / Organizational Licensing
+    url: https://lensku.com/license/
+    about: Request a commercial, organizational, or redistribution license (or email hi@milesqi.com).
+  - name: Project Homepage
+    url: https://lensku.com/browser/
+    about: Overview, architecture notes, and release updates.

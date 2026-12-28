@@ -2,6 +2,8 @@
 
 **Source-Available Chromium 149 Anti-Detection Patch Set, Profile Manager & Local Verification Suite**
 
+[![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
+
 [简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [License Policy](https://lensku.com/license/) · Commercial & Organizational Inquiries: `hi@milesqi.com`
 
 > **Source Available — Not OSI Open Source**  
@@ -15,10 +17,14 @@
 
 Lensku Browser provides source-level Chromium patches (`patches/`) paired with a zero-dependency Python device profile model (`src/device_profiles.py`) and lease-enforced Profile Manager (`lensku_browser.py` / `src/profile_store.py`).
 
-Rather than shipping a 47 GB Chromium fork, this repository version-controls **only** the minimal patch set, build scripts, profile manager, and self-contained local verification tools against a pinned upstream release:
+Why source-level patches instead of JS injection or an opaque fork:
+- **Single-source consistency:** HTTP `Sec-CH-UA*` headers, JS `navigator.userAgentData`, `navigator.platform`, Web Workers, Canvas (`toDataURL` ≡ `getImageData` ≡ `toBlob`), WebGL, Audio, and WebRTC ICE are enforced inside Chromium/Blink — no JS prototype monkey-patching.
+- **Small & auditable:** Rather than shipping a 47 GB Chromium fork, this repository version-controls **only** 12 minimal pure-BSD patches, build scripts, profile tooling, and zero-external-network verification against a pinned release.
+- **Deterministic & self-verifying:** Per-profile seeds survive browser restarts, and `tools/fp-regress.py` + `tools/golden-snapshot.py` catch cross-path drift automatically.
 
+Key Wave 1 facts:
 - **Pinned Upstream Chromium:** `149.0.7827.200` (Linux Stable / x64)
-- **Target Platform (Wave 1):** Linux x64 (self-build from Chromium source; prebuilt binaries are not included in Wave 1)
+- **Target Platform (Wave 1):** Linux x64 (Ubuntu 22.04 / 24.04 recommended; self-build from Chromium source; prebuilt binaries are not included in Wave 1)
 - **Current Release Stage:** **Wave 1** (12 pure BSD patches, 0 LGPL patches, zero external network dependency for verification)
 
 ---
@@ -27,20 +33,22 @@ Rather than shipping a 47 GB Chromium fork, this repository version-controls **o
 
 ### 1. Kernel Patches (`patches/` — 12 Pure BSD-2 / BSD-3 Patches)
 
+> Patch numbers preserve internal numbering (`0009`, `0013`–`0016` are reserved for Wave 2/3 roadmap patches). Wave 1 includes all 12 pure-BSD patches listed below.
+
 | Patch | Surface | Behavior |
 |---|---|---|
-| `0001-fake-hardware-concurrency.patch` | `navigator.hardwareConcurrency` | Per-profile `--fp-hardware-concurrency=N`, consistent across main thread and Workers |
-| `0002-forward-fp-switches-to-renderer.patch` | Renderer IPC | Forwards `--fp-*` switches from browser process to Blink renderers |
-| `0003-canvas-fingerprint-noise.patch` | Canvas `toDataURL` / `EncodeImage` | Position-dependent sparse `±1` seed noise (channel-independent, resists `pixel >> 1` stripping) |
-| `0004-webgl-renderer-vendor.patch` | WebGL `UNMASKED_VENDOR/RENDERER` | Spoofs GPU vendor & renderer strings via `--fp-webgl-vendor` / `--fp-webgl-renderer` |
-| `0005-audio-fingerprint-noise.patch` | `AudioBuffer` | Seed-derived idempotent perturbation consistent across `getChannelData` and `copyFromChannel` |
-| `0006-os-identity-spoof.patch` | OS / UA / UA-CH | Single-source browser-process UA Client Hints (`Sec-CH-UA*` HTTP headers + JS `navigator.userAgentData` + `navigator.platform`) |
-| `0007-webrtc-force-policy.patch` | WebRTC ICE | Source-level fail-closed enforcement of `--fp-webrtc-policy` (blocks non-proxied UDP leaks) |
-| `0008-headless-outerwindow-size.patch` | Headless Window Geometry | Prevents `window.outerWidth / outerHeight === 0` in headless mode (falls back to top-level inner size) |
-| `0010-getimagedata-noise.patch` | Canvas `getImageData` | Absolute-coordinate noise matching `toDataURL` pixel-for-pixel (including sub-rectangles) |
-| `0011-webgl-readpixels-noise.patch` | WebGL `readPixels` | Position-dependent sparse `±1` RGBA8 readback noise aligned to framebuffer coordinates |
-| `0012-analyser-frequency-noise.patch` | `AnalyserNode` | Consistent frequency-domain perturbation across `getFloatFrequencyData` and `getByteFrequencyData` |
-| `0017-canvas-toblob-noise.patch` | Canvas `toBlob` | Routes main-thread `toBlob` through the seeded encoding path so `toBlob` == `toDataURL` == `getImageData` |
+| [`0001-fake-hardware-concurrency.patch`](patches/0001-fake-hardware-concurrency.patch) | `navigator.hardwareConcurrency` | Per-profile `--fp-hardware-concurrency=N`, consistent across main thread and Workers |
+| [`0002-forward-fp-switches-to-renderer.patch`](patches/0002-forward-fp-switches-to-renderer.patch) | Renderer IPC | Forwards `--fp-*` switches from browser process to Blink renderers |
+| [`0003-canvas-fingerprint-noise.patch`](patches/0003-canvas-fingerprint-noise.patch) | Canvas `toDataURL` / `EncodeImage` | Position-dependent sparse `±1` seed noise (channel-independent, resists `pixel >> 1` stripping) |
+| [`0004-webgl-renderer-vendor.patch`](patches/0004-webgl-renderer-vendor.patch) | WebGL `UNMASKED_VENDOR/RENDERER` | Spoofs GPU vendor & renderer strings via `--fp-webgl-vendor` / `--fp-webgl-renderer` |
+| [`0005-audio-fingerprint-noise.patch`](patches/0005-audio-fingerprint-noise.patch) | `AudioBuffer` | Seed-derived idempotent perturbation consistent across `getChannelData` and `copyFromChannel` |
+| [`0006-os-identity-spoof.patch`](patches/0006-os-identity-spoof.patch) | OS / UA / UA-CH | Single-source browser-process UA Client Hints (`Sec-CH-UA*` HTTP headers + JS `navigator.userAgentData` + `navigator.platform`) |
+| [`0007-webrtc-force-policy.patch`](patches/0007-webrtc-force-policy.patch) | WebRTC ICE | Source-level fail-closed enforcement of `--fp-webrtc-policy` (blocks non-proxied UDP leaks) |
+| [`0008-headless-outerwindow-size.patch`](patches/0008-headless-outerwindow-size.patch) | Headless Window Geometry | Prevents `window.outerWidth / outerHeight === 0` in headless mode (falls back to top-level inner size) |
+| [`0010-getimagedata-noise.patch`](patches/0010-getimagedata-noise.patch) | Canvas `getImageData` | Absolute-coordinate noise matching `toDataURL` pixel-for-pixel (including sub-rectangles) |
+| [`0011-webgl-readpixels-noise.patch`](patches/0011-webgl-readpixels-noise.patch) | WebGL `readPixels` | Position-dependent sparse `±1` RGBA8 readback noise aligned to framebuffer coordinates |
+| [`0012-analyser-frequency-noise.patch`](patches/0012-analyser-frequency-noise.patch) | `AnalyserNode` | Consistent frequency-domain perturbation across `getFloatFrequencyData` and `getByteFrequencyData` |
+| [`0017-canvas-toblob-noise.patch`](patches/0017-canvas-toblob-noise.patch) | Canvas `toBlob` | Routes main-thread `toBlob` through the seeded encoding path so `toBlob` == `toDataURL` == `getImageData` |
 
 ### 2. Profile Manager & Verification Tooling
 
@@ -63,12 +71,37 @@ Rather than shipping a 47 GB Chromium fork, this repository version-controls **o
 
 ---
 
-## Quick Start
+## Try in 1 Minute (No Chromium Build Required)
+
+Before fetching 47 GB of Chromium source, you can immediately explore the profile presets, pure-Python verification checks, and the local TLS JA3/JA4 + JS detection lab with any browser you already have:
+
+```bash
+# 1. Inspect built-in device presets (works on any OS, Python >= 3.11, zero dependencies)
+python3 lensku_browser.py presets
+
+# 2. Run pure-Python profile & self-verify unit assertions (no Chromium binary or pip deps needed)
+python3 tools/fp-regress.py --only self_verify profile_integrity
+
+# 3. Launch the local HTTPS + TLS JA3/JA4 + JS fingerprint detection lab (requires `openssl`)
+python3 tools/lab-server.py
+# Then open https://127.0.0.1:8443/ (and /dashboard) in any browser to inspect live JA3/JA4 & JS surfaces
+```
+
+---
+
+## Quick Start (Full Linux x64 Source Build)
+
+### Prerequisites
+
+- **OS:** Ubuntu 22.04 / 24.04 x64 (or Debian-based Linux x64 / WSL2; `install-build-deps.sh` targets Debian/Ubuntu)
+- **Disk:** **80–100 GB** free space (~47 GB shallow Chromium source + `out/Default` build artifacts)
+- **Memory:** **32 GB RAM** recommended (16 GB requires sufficient swap to avoid linker OOM)
+- **Tools:** `git`, `python3` (>= 3.11), `curl`, `sudo` (first-time Chromium build deps), `openssl` (optional, for `tools/lab-server.py`)
 
 ### 1. Fetch Chromium `149.0.7827.200`, Apply Patches & Build
 
 ```bash
-# 1. Fetch & pin Chromium 149.0.7827.200 (~47 GB disk space; optional PROXY=http://...)
+# 1. Fetch & pin Chromium 149.0.7827.200 (optional PROXY=http://...)
 bash scripts/pull-chromium.sh
 
 # 2. Apply the 12 Wave 1 pure BSD patches
@@ -84,10 +117,15 @@ bash scripts/build.sh ~/chromium/src
 
 ### 2. Install Optional Python Tooling Dependencies
 
-`src/device_profiles.py` requires **no** third-party packages. To run the regression suite or `selfcheck`:
+`src/device_profiles.py` requires **no** third-party packages. To run the full CDP regression suite or `selfcheck`, install with either `uv` or standard `venv` + `pip`:
 
 ```bash
+# Option A: uv
 uv sync
+
+# Option B: standard Python venv + pip (also installs the `lensku-browser` CLI entry point)
+python3 -m venv .venv
+.venv/bin/pip install -e .
 ```
 
 ### 3. Run the 3-Minute Local Verification Demo (Zero External Network)
@@ -113,6 +151,8 @@ uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01
 ```
 
+Launching with `--debug-port <port>` exposes a standard Chrome DevTools Protocol (CDP) endpoint on `http://127.0.0.1:<port>` for external CDP clients and automation drivers.
+
 ### 5. Run Full Wave 1 Regression & Golden Snapshot Guard
 
 ```bash
@@ -124,6 +164,17 @@ Environment variables:
 - `LENSKU_BROWSER_BIN`: path to compiled `chrome` binary (default `~/chromium/src/out/Default/chrome`)
 - `LENSKU_BROWSER_HOME`: profile/UDD/lease storage directory (default `~/.lensku-browser`)
 - `LENSKU_BROWSER_DEBUG_PORT`: default CDP port for `selfcheck` (default `9222`)
+
+---
+
+## FAQ
+
+- **Why are patch numbers non-contiguous (`0001`–`0008`, `0010`–`0012`, `0017`)?**  
+  Wave 1 keeps our internal numbering so upcoming Wave 2/3 patches slot in cleanly without renumbering existing patches. Nothing is missing from Wave 1.
+- **Why Linux x64 source-only in Wave 1?**  
+  Wave 1 prioritizes transparent, reproducible, pure-BSD patches and local verification first. Cross-platform profiles and prebuilt binary pipelines are planned for Wave 2 / Wave 3.
+- **How does `tools/lab-server.py` inspect TLS JA3/JA4 without a proxy or MITM?**  
+  It peeks at the raw TLS `ClientHello` record via `socket.MSG_PEEK` before handing the socket to Python's `ssl.SSLContext`, computing JA3/JA4 directly from the real client handshake.
 
 ---
 

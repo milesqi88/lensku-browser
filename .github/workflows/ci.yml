@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Python, CLI & Patch Integrity (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Syntax check all Python files
+        run: |
+          python3 -m py_compile \
+            lensku_browser.py \
+            src/__init__.py \
+            src/device_profiles.py \
+            src/fingerprint_version.py \
+            src/profile_store.py \
+            src/self_verify.py \
+            examples/local-verify/run_demo.py \
+            tools/fp-regress.py \
+            tools/golden-snapshot.py \
+            tools/lab-server.py
+
+      - name: Verify zero-dependency stdlib-only core imports and CLI presets
+        run: |
+          python3 -c "import src.device_profiles, src.fingerprint_version, src.profile_store, src.self_verify"
+          python3 lensku_browser.py presets
+
+      - name: Run pure-Python regression tests (self_verify & profile_integrity)
+        run: |
+          python3 tools/fp-regress.py --only self_verify profile_integrity
+
+      - name: Verify shell script syntax
+        run: |
+          bash -n scripts/pull-chromium.sh
+          bash -n scripts/apply-patches.sh
+          bash -n scripts/build.sh
+
+      - name: Validate Wave 1 patch set formatting and THIRD_PARTY_NOTICES alignment
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, sys
+
+          patches = sorted(p.name for p in pathlib.Path("patches").glob("*.patch"))
+          assert len(patches) == 12, f"Expected 12 Wave 1 patches, found {len(patches)}"
+
+          notices = pathlib.Path("THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+          documented = sorted(set(re.findall(r"`patches/([^`]+\.patch)`", notices)))
+          assert patches == documented, f"Patch/notice mismatch: {patches} vs {documented}"
+
+          for name in patches:
+              path = pathlib.Path("patches") / name
+              res = subprocess.run(
+                  ["git", "apply", "--stat", str(path)],
+                  capture_output=True,
+                  text=True,
+              )
+              assert res.returncode == 0 and res.stdout.strip(), f"Invalid patch {name}: {res.stderr}"
+
+          print(f"Verified {len(patches)} patches against git apply --stat and THIRD_PARTY_NOTICES.md")
+          PY

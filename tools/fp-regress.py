@@ -39,17 +39,28 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-try:
-    import websocket
-except ImportError:
-    sys.exit("Missing dependency `websocket-client`. Run `uv sync` first.")
-try:
-    from PIL import Image
-except ImportError:
-    sys.exit("Missing dependency `pillow`. Run `uv sync` first.")
-
 DEFAULT_BIN = str(Path.home() / "chromium/src/out/Default/chrome")
 BASE = ("--disable-field-trial-config", "--disable-accelerated-2d-canvas")
+PURE_PYTHON_TESTS = frozenset({"self_verify", "profile_integrity"})
+
+websocket = None
+Image = None
+
+
+def _ensure_browser_deps() -> None:
+    global websocket, Image
+    if websocket is None:
+        try:
+            import websocket as _ws
+            websocket = _ws
+        except ImportError:
+            sys.exit("Missing dependency `websocket-client`. Run `uv sync` or `pip install -e .` first.")
+    if Image is None:
+        try:
+            from PIL import Image as _img
+            Image = _img
+        except ImportError:
+            sys.exit("Missing dependency `pillow`. Run `uv sync` or `pip install -e .` first.")
 
 
 def evaluate(binp: str, extra: tuple[str, ...], js: str, port: int, timeout: int = 30):
@@ -721,6 +732,10 @@ def test_profile_integrity(binp, rep, port):
         rep.check(not missed, "discriminative", "from_dict rejects malformed numeric/type fields",
                   f"missed={missed}" if missed else "4/4 rejected")
 
+        if sys.platform != "linux":
+            print("  [SKIP] store.save/update persistence checks require Linux POSIX permissions.")
+            return
+
         store.save(store.build_profile("integ_tmp", "win-nvidia-rtx3060"))
         leaked = []
         for f in ({"os": "macos"}, {"webgl_renderer": "x"}, {"fp_version": 9},
@@ -764,14 +779,22 @@ def main():
     ap.add_argument("--only", nargs="+", choices=list(TESTS), metavar="GROUP",
                     help=f"Run specific groups: {' '.join(TESTS)}")
     args = ap.parse_args()
-    if not os.path.exists(args.bin):
-        sys.exit(f"Binary not found: {args.bin}")
-
-    selected = set(args.only) if args.only else None
-    print(f">>> Binary: {args.bin}")
+    selected = set(args.only) if args.only else set(TESTS)
+    needs_binary = bool(selected - PURE_PYTHON_TESTS)
+    if needs_binary:
+        _ensure_browser_deps()
+        if not os.path.exists(args.bin):
+            sys.exit(
+                f"Binary not found: {args.bin}\n"
+                "Build Chromium first or run pure-Python checks only: "
+                "python3 tools/fp-regress.py --only self_verify profile_integrity"
+            )
+        print(f">>> Binary: {args.bin}")
+    else:
+        print(">>> Running pure-Python verification groups (no Chromium binary required)")
     rep = Report()
     for name, (fn, port) in TESTS.items():
-        if selected is not None and name not in selected:
+        if name not in selected:
             continue
         try:
             fn(args.bin, rep, port)

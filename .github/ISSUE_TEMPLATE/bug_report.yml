@@ -1,0 +1,50 @@
+name: Bug / Build Report
+description: Report a bug in patches, Profile Manager, build scripts, or verification tools
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Note that **Wave 1** targets **Linux x64** (Ubuntu 22.04 / 24.04 recommended) with pinned Chromium `149.0.7827.200`.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options:
+        - Chromium patches (patches/)
+        - Build scripts (scripts/)
+        - Profile Manager (lensku_browser.py / src/)
+        - Verification / Lab tools (examples/ or tools/)
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Hardware & Python Version
+      description: Distro, CPU/RAM/disk (if build-related), and `python3 --version`.
+      placeholder: "e.g. Ubuntu 24.04 x64, 32 GB RAM, Python 3.12.3"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `...`
+        2. Observe `...`
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Command Output
+      description: Please redact any proxy credentials or private URLs before pasting.
+      render: shell

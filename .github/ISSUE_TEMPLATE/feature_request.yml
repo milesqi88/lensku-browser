@@ -1,0 +1,21 @@
+name: Feature / Wave 2+ Request
+description: Suggest an improvement, platform support priority, or question about the roadmap
+title: "[Request]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the **Phased Public Roadmap** in `README.md` first — many items (Screen/Media Queries, Fonts, WebGL capability matrix, local WebUI, MCP server, WebGPU, prebuilt binaries) are already tracked for Wave 2 / Wave 3.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What would you like to see?
+      placeholder: Describe the use case, target platform, or verification need.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Optional details, constraints, or links.

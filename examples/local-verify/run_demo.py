@@ -212,6 +212,13 @@ def main() -> None:
             "WebGL renderer isolated and matches presets",
             f"win={win1['webgl']['vendor']} / mac={mac1['webgl']['vendor']}",
         )
+        assert_check(
+            bool(win1["webgl"].get("readPixelsSha256"))
+            and win1["webgl"]["readPixelsSha256"] != mac1["webgl"].get("readPixelsSha256"),
+            "WebGL readPixels fingerprint isolated across seeds",
+            f"win={str(win1['webgl'].get('readPixelsSha256'))[:12]} "
+            f"mac={str(mac1['webgl'].get('readPixelsSha256'))[:12]}",
+        )
     else:
         print("  [SKIP] WebGL unavailable in headless mode (re-run with --headed to include GPU WebGL)")
 
@@ -228,6 +235,13 @@ def main() -> None:
         "Audio time & frequency fingerprints stable across restart",
         f"{win1['audio']['channelDataSha256'][:12]} == {win2['audio']['channelDataSha256'][:12]}",
     )
+    if win1.get("webgl", {}).get("available") and win2.get("webgl", {}).get("available"):
+        assert_check(
+            win1["webgl"].get("readPixelsSha256") == win2["webgl"].get("readPixelsSha256"),
+            "WebGL readPixels fingerprint stable across restart",
+            f"{str(win1['webgl'].get('readPixelsSha256'))[:12]} == "
+            f"{str(win2['webgl'].get('readPixelsSha256'))[:12]}",
+        )
 
     print("\n=== 3. Internal Consistency (HTTP / JS / Worker / Canvas / Audio) ===")
     for label, prof, res in (("demo_win", p_win, win1), ("demo_mac", p_mac, mac1)):

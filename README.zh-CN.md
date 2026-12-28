@@ -2,6 +2,8 @@
 
 **基于 Chromium 149 源码的反检测补丁集、多开档案管理器与本地自测验证套件（Source Available）**
 
+[![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
+
 [English](README.md) · [项目官网](https://lensku.com/browser/) · [许可说明](https://lensku.com/license/) · 商业与组织授权联系：`hi@milesqi.com`
 
 > **Source Available 声明（非 OSI 开源协议）**  
@@ -15,10 +17,14 @@
 
 Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`）与零外部依赖的 Python 设备档案模型（`src/device_profiles.py`）、单实例租约管理器（`lensku_browser.py` / `src/profile_store.py`）结合在一起。
 
-本仓库**不包含** 47 GB 的 Chromium 上游源码，仅版本控制补丁、构建脚本、多开管理工具与零外网依赖的本地验收套件：
+为什么选择源码级补丁，而不是 JS 注入脚本或黑盒 Fork：
+- **单一来源同源一致**：HTTP `Sec-CH-UA*` 请求头、JS `navigator.userAgentData`、`navigator.platform`、Web Worker、Canvas 三路径（`toDataURL` ≡ `getImageData` ≡ `toBlob`）、WebGL、Audio 与 WebRTC ICE 均在 Chromium/Blink 内核层统一生效，不篡改 JS 原型链。
+- **极简、可审计**：本仓库**不包含** 47 GB 的 Chromium 上游源码，仅版本控制 12 个纯 BSD 补丁、构建脚本、多开管理工具与零外网依赖的本地验收套件。
+- **确定性与自证闭环**：单档案种子跨重启保持确定性输出，并通过 `tools/fp-regress.py` 与 `tools/golden-snapshot.py` 守护指纹漂移。
 
+Wave 1 基本规格：
 - **锁定上游 Chromium 版本**：`149.0.7827.200`（Linux Stable / x64）
-- **当前支持平台（Wave 1）**：Linux x64（从源码自行编译；Wave 1 不提供预编译安装包）
+- **当前支持平台（Wave 1）**：Linux x64（推荐 Ubuntu 22.04 / 24.04；从源码自行编译，Wave 1 不提供预编译安装包）
 - **当前公开阶段**：**第一波（Wave 1）**——12 个纯 BSD 补丁（0 LGPL 文件）、零外网依赖本地验收
 
 ---
@@ -27,20 +33,22 @@ Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`
 
 ### 1. 内核补丁集（`patches/` —— 12 个纯 BSD-2 / BSD-3 补丁）
 
+> 补丁文件名保留了内部原始编号（`0009`、`0013`–`0016` 预留给 Wave 2/3 路线图项），Wave 1 已完整包含下表全部 12 个纯 BSD 补丁，并非漏传。
+
 | 补丁文件 | 覆盖面 | 能力说明 |
 |---|---|---|
-| `0001-fake-hardware-concurrency.patch` | `navigator.hardwareConcurrency` | 按 `--fp-hardware-concurrency=N` 伪造逻辑核心数，主线程与 Worker 一致 |
-| `0002-forward-fp-switches-to-renderer.patch` | 渲染进程开关转发 | 将 `--fp-*` 命令行参数从浏览器进程转发给 Blink 渲染进程 |
-| `0003-canvas-fingerprint-noise.patch` | Canvas `toDataURL` / `EncodeImage` | 位置相关稀疏 `±1` 种子噪声（通道无关，抵抗 `pixel >> 1` 剥离） |
-| `0004-webgl-renderer-vendor.patch` | WebGL 显卡字符串 | 通过 `--fp-webgl-vendor` / `--fp-webgl-renderer` 伪造 `UNMASKED_VENDOR/RENDERER` |
-| `0005-audio-fingerprint-noise.patch` | `AudioBuffer` | 基于种子的幂等微扰，`getChannelData` 与 `copyFromChannel` 两路一致 |
-| `0006-os-identity-spoof.patch` | OS / UA / UA-CH | 浏览器进程单一来源伪装 HTTP `Sec-CH-UA*` 头、JS `navigator.userAgentData` 与 `navigator.platform` |
-| `0007-webrtc-force-policy.patch` | WebRTC ICE | 源码级 fail-closed 强制 `--fp-webrtc-policy`，防止非代理 UDP 暴露公网 IP |
-| `0008-headless-outerwindow-size.patch` | Headless 窗口尺寸 | 修复无头模式下 `window.outerWidth / outerHeight === 0`（回退顶层窗口 inner 尺寸） |
-| `0010-getimagedata-noise.patch` | Canvas `getImageData` | 绝对坐标寻址噪声，与 `toDataURL` 逐像素一致（含子矩形读取） |
-| `0011-webgl-readpixels-noise.patch` | WebGL `readPixels` | RGBA8 像素回读位置相关稀疏 `±1` 噪声，对齐帧缓冲坐标 |
-| `0012-analyser-frequency-noise.patch` | `AnalyserNode` | 频域读取加噪，`getFloatFrequencyData` 与 `getByteFrequencyData` 自洽 |
-| `0017-canvas-toblob-noise.patch` | Canvas `toBlob` | 主线程 `toBlob` 走种子加噪路径，保证 `toBlob` ≡ `toDataURL` ≡ `getImageData` |
+| [`0001-fake-hardware-concurrency.patch`](patches/0001-fake-hardware-concurrency.patch) | `navigator.hardwareConcurrency` | 按 `--fp-hardware-concurrency=N` 伪造逻辑核心数，主线程与 Worker 一致 |
+| [`0002-forward-fp-switches-to-renderer.patch`](patches/0002-forward-fp-switches-to-renderer.patch) | 渲染进程开关转发 | 将 `--fp-*` 命令行参数从浏览器进程转发给 Blink 渲染进程 |
+| [`0003-canvas-fingerprint-noise.patch`](patches/0003-canvas-fingerprint-noise.patch) | Canvas `toDataURL` / `EncodeImage` | 位置相关稀疏 `±1` 种子噪声（通道无关，抵抗 `pixel >> 1` 剥离） |
+| [`0004-webgl-renderer-vendor.patch`](patches/0004-webgl-renderer-vendor.patch) | WebGL 显卡字符串 | 通过 `--fp-webgl-vendor` / `--fp-webgl-renderer` 伪造 `UNMASKED_VENDOR/RENDERER` |
+| [`0005-audio-fingerprint-noise.patch`](patches/0005-audio-fingerprint-noise.patch) | `AudioBuffer` | 基于种子的幂等微扰，`getChannelData` 与 `copyFromChannel` 两路一致 |
+| [`0006-os-identity-spoof.patch`](patches/0006-os-identity-spoof.patch) | OS / UA / UA-CH | 浏览器进程单一来源伪装 HTTP `Sec-CH-UA*` 头、JS `navigator.userAgentData` 与 `navigator.platform` |
+| [`0007-webrtc-force-policy.patch`](patches/0007-webrtc-force-policy.patch) | WebRTC ICE | 源码级 fail-closed 强制 `--fp-webrtc-policy`，防止非代理 UDP 暴露公网 IP |
+| [`0008-headless-outerwindow-size.patch`](patches/0008-headless-outerwindow-size.patch) | Headless 窗口尺寸 | 修复无头模式下 `window.outerWidth / outerHeight === 0`（回退顶层窗口 inner 尺寸） |
+| [`0010-getimagedata-noise.patch`](patches/0010-getimagedata-noise.patch) | Canvas `getImageData` | 绝对坐标寻址噪声，与 `toDataURL` 逐像素一致（含子矩形读取） |
+| [`0011-webgl-readpixels-noise.patch`](patches/0011-webgl-readpixels-noise.patch) | WebGL `readPixels` | RGBA8 像素回读位置相关稀疏 `±1` 噪声，对齐帧缓冲坐标 |
+| [`0012-analyser-frequency-noise.patch`](patches/0012-analyser-frequency-noise.patch) | `AnalyserNode` | 频域读取加噪，`getFloatFrequencyData` 与 `getByteFrequencyData` 自洽 |
+| [`0017-canvas-toblob-noise.patch`](patches/0017-canvas-toblob-noise.patch) | Canvas `toBlob` | 主线程 `toBlob` 走种子加噪路径，保证 `toBlob` ≡ `toDataURL` ≡ `getImageData` |
 
 ### 2. Profile Manager 与本地验证套件
 
@@ -63,12 +71,37 @@ Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`
 
 ---
 
-## 快速开始
+## 无需编译，1 分钟直接体验
+
+在下载 47 GB Chromium 源码之前，你可以先零依赖体验设备预设、纯 Python 单元测试，以及内置的本地 HTTPS + TLS JA3/JA4 检测靶场：
+
+```bash
+# 1. 查看内置设备预设（任意系统可用，Python >= 3.11，零第三方依赖）
+python3 lensku_browser.py presets
+
+# 2. 运行纯 Python 断言测试（无需 Chromium 二进制与第三方依赖）
+python3 tools/fp-regress.py --only self_verify profile_integrity
+
+# 3. 启动本地 HTTPS + TLS JA3/JA4 + JS 指纹检测靶场（需要本机有 openssl）
+python3 tools/lab-server.py
+# 启动后用你现有的任意浏览器访问 https://127.0.0.1:8443/（以及 /dashboard）查看实时 JA3/JA4 与 JS 面板
+```
+
+---
+
+## 快速开始（完整 Linux x64 源码构建）
+
+### 环境要求
+
+- **操作系统**：Ubuntu 22.04 / 24.04 x64（Debian 系 Linux x64 或 WSL2；上游 `install-build-deps.sh` 面向 Debian/Ubuntu）
+- **可用磁盘**：建议 **80–100 GB**（浅克隆源码约 47 GB + `out/Default` 编译产物）
+- **内存**：推荐 **32 GB RAM**（16 GB 需配置充足 swap，避免链接阶段 OOM）
+- **基础工具**：`git`、`python3`（>= 3.11）、`curl`、`sudo`（首次安装构建依赖）、`openssl`（运行 `tools/lab-server.py` 时需要）
 
 ### 1. 拉取 Chromium `149.0.7827.200`、应用补丁并编译
 
 ```bash
-# 1. 拉取并锁定 Chromium 149.0.7827.200（约 47 GB 磁盘；可选 PROXY=http://...）
+# 1. 拉取并锁定 Chromium 149.0.7827.200（可选 PROXY=http://...）
 bash scripts/pull-chromium.sh
 
 # 2. 按序应用 Wave 1 的 12 个纯 BSD 补丁
@@ -84,10 +117,15 @@ bash scripts/build.sh ~/chromium/src
 
 ### 2. 安装可选 Python 验证工具依赖
 
-`src/device_profiles.py` 仅依赖 Python 标准库；运行回归测试与 `selfcheck` 时安装可选依赖：
+`src/device_profiles.py` 仅依赖 Python 标准库；运行完整 CDP 回归测试与 `selfcheck` 时，可用 `uv` 或标准 `venv + pip` 安装可选依赖：
 
 ```bash
+# 方式 A：使用 uv
 uv sync
+
+# 方式 B：使用标准 Python venv + pip（同时注册 `lensku-browser` 命令行入口）
+python3 -m venv .venv
+.venv/bin/pip install -e .
 ```
 
 ### 3. 运行 3 分钟本地验收示例（零外部网络）
@@ -113,6 +151,8 @@ uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01
 ```
 
+通过 `--debug-port <port>` 启动后，会在 `http://127.0.0.1:<port>` 暴露标准 Chrome DevTools Protocol (CDP) 接口，供外部 CDP 客户端或自动化驱动接管。
+
 ### 5. 运行 Wave 1 回归测试与黄金快照比对
 
 ```bash
@@ -124,6 +164,17 @@ uv run python3 tools/golden-snapshot.py
 - `LENSKU_BROWSER_BIN`：编译产出的 `chrome` 二进制路径（默认 `~/chromium/src/out/Default/chrome`）
 - `LENSKU_BROWSER_HOME`：档案 / UDD / 租约根目录（默认 `~/.lensku-browser`）
 - `LENSKU_BROWSER_DEBUG_PORT`：`selfcheck` 默认 CDP 端口（默认 `9222`）
+
+---
+
+## 常见问题（FAQ）
+
+- **为什么补丁编号不连续（`0001`–`0008`、`0010`–`0012`、`0017`）？**  
+  保留内部编号是为了后续 Wave 2 / Wave 3 补丁按序合入时不破坏既有编号，Wave 1 的 12 个纯 BSD 补丁完整无缺。
+- **为什么 Wave 1 仅提供 Linux x64 源码构建？**  
+  Wave 1 先确保最小补丁集、许可边界与本地验证链路透明可审计；跨平台能力与预编译分发链路规划在 Wave 2 / Wave 3。
+- **`tools/lab-server.py` 如何在无代理的情况下拿到 TLS JA3/JA4？**  
+  在把连接交给 Python `ssl.SSLContext` 握手之前，通过 `socket.MSG_PEEK` 直接窥视原始 TLS `ClientHello` 报文并实时计算 JA3/JA4。
 
 ---
 

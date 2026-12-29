@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Lensku Browser Profile Manager CLI (Wave 1).
+"""Lensku Browser Profile Manager CLI (Cross-Platform).
 
 Manages isolated virtual browser profiles backed by `src/profile_store.py`.
 Each profile maps to an internally-consistent set of Chromium `--fp-*` flags,
-an isolated `user-data-dir`, and an exclusive runtime lease.
+an isolated `user-data-dir`, an exclusive runtime lease, and (when proxy
+credentials are configured) an automatic loopback auth relay (`src/proxy_relay.py`).
 
 Usage:
+  python3 lensku_browser.py doctor
+  python3 lensku_browser.py webui [--port 8760] [--open]
   python3 lensku_browser.py presets
-  python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 [--proxy socks5://127.0.0.1:1080]
+  python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 [--proxy socks5://user:pass@host:1080]
   python3 lensku_browser.py list
-  python3 lensku_browser.py show acc01
-  python3 lensku_browser.py update acc01 [--proxy socks5://...] [--timezone America/New_York] [--lang en-US,en]
+  python3 lensku_browser.py show acc01 [--reveal-proxy]
+  python3 lensku_browser.py update acc01 [--proxy ...] [--timezone America/New_York] [--lang en-US,en]
   python3 lensku_browser.py launch acc01 [--debug-port 9222] [--no-sandbox] [-- <extra-chrome-args>]
   python3 lensku_browser.py ps
   python3 lensku_browser.py selfcheck --name acc01 [--debug-port 9222]
@@ -18,15 +21,18 @@ Usage:
   python3 lensku_browser.py delete acc01 [--remove-udd]
 
 Environment variables:
-  LENSKU_BROWSER_BIN         Path to compiled Chromium binary (default: ~/chromium/src/out/Default/chrome)
+  LENSKU_BROWSER_BIN         Path to compiled Chromium binary (auto-detected if unset)
   LENSKU_BROWSER_HOME        Profile/UDD/lease storage root (default: ~/.lensku-browser)
   LENSKU_BROWSER_DEBUG_PORT  Default CDP port for selfcheck (default: 9222)
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
+import platform
+import shutil
 import sys
 import time
 import urllib.request
@@ -42,16 +48,6 @@ UDD_DIR = store.UDD_DIR
 DEFAULT_DEBUG_PORT = int(os.environ.get("LENSKU_BROWSER_DEBUG_PORT", "9222"))
 
 
-def _require_linux(cmd: str) -> None:
-    if sys.platform != "linux":
-        sys.exit(
-            f"`lensku_browser.py {cmd}` currently requires Linux x64 (Wave 1 uses Linux /proc "
-            f"process leases and POSIX file permissions; detected platform: {sys.platform}).\n"
-            "Run on Ubuntu/Debian x64 or WSL2. On any OS you can still run "
-            "`python3 lensku_browser.py presets` or `python3 tools/lab-server.py`."
-        )
-
-
 def load_profile(name: str) -> DeviceProfile:
     try:
         return store.load(name)
@@ -63,6 +59,75 @@ def cmd_presets(_args) -> None:
     print("Available device presets:")
     for key, p in PRESETS.items():
         print(f"  {key:22} {p['os']:8} {p['hardware_concurrency']:>2} cores  {p['webgl_renderer']}")
+
+
+def cmd_doctor(args) -> None:
+    binp = store.chrome_bin()
+    bin_ok = binp.is_file()
+    has_ws = importlib.util.find_spec("websocket") is not None
+    has_pil = importlib.util.find_spec("PIL") is not None
+    openssl = shutil.which("openssl")
+    if not openssl and sys.platform == "win32":
+        for p in (
+            r"C:\Program Files\Git\usr\bin\openssl.exe",
+            r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+            r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
+        ):
+            if os.path.isfile(p):
+                openssl = p
+                break
+
+    profiles = store.list_names()
+    running = store.all_running()
+    report = {
+        "platform": sys.platform,
+        "machine": platform.machine(),
+        "python": platform.python_version(),
+        "python_ok": sys.version_info >= (3, 11),
+        "host_timezone": DeviceProfile.host_timezone(),
+        "home": str(store.BASE),
+        "profiles_count": len(profiles),
+        "running_count": len(running),
+        "binary": str(binp),
+        "binary_exists": bin_ok,
+        "binary_candidates": [str(p) for p in store.candidate_bins()],
+        "deps": {
+            "websocket_client": has_ws,
+            "pillow": has_pil,
+            "openssl": openssl,
+        },
+    }
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return
+
+    def mark(ok: bool, warn_only: bool = False) -> str:
+        return "OK  " if ok else ("WARN" if warn_only else "MISS")
+
+    print("Lensku Browser Doctor")
+    print("=" * 64)
+    print(f"  [{mark(report['python_ok'])}] Python:          {report['python']} ({report['platform']} / {report['machine']})")
+    print(f"  [OK  ] Host timezone:   {report['host_timezone']}")
+    print(f"  [OK  ] Profile home:    {report['home']} ({len(profiles)} profiles, {len(running)} running)")
+    print(f"  [{mark(bin_ok, warn_only=True)}] Browser binary:  {binp}")
+    if not bin_ok:
+        print("         Searched: " + ", ".join(report["binary_candidates"]))
+        print("         Tip: set LENSKU_BROWSER_BIN, unpack a release into ~/.lensku-browser/bin/,")
+        print("              build on Linux via `bash scripts/build.sh`, or run via Docker.")
+    print(f"  [{mark(has_ws, warn_only=True)}] websocket-client: {'installed' if has_ws else 'not installed (needed for selfcheck & CDP demos)'}")
+    print(f"  [{mark(has_pil, warn_only=True)}] pillow:          {'installed' if has_pil else 'not installed (needed for PNG pixel cross-checks)'}")
+    print(f"  [{mark(bool(openssl), warn_only=True)}] openssl:         {openssl or 'not found (use `python3 tools/lab-server.py --http` for JS lab)'}")
+    print("=" * 64)
+    print("Quick next steps:")
+    print("  1. Launch local WebUI:   python3 lensku_browser.py webui --open")
+    print("  2. Launch detection lab: python3 tools/lab-server.py" + ("" if openssl else " --http"))
+    if not has_ws or not has_pil:
+        print("  3. Optional CDP deps:    uv sync   (or: pip install -e .)")
+
+
+def cmd_webui(args) -> None:
+    from src import webui
+    webui.serve(port=args.port, open_browser=args.open)
 
 
 def cmd_create(args) -> None:
@@ -107,7 +172,8 @@ def cmd_create(args) -> None:
     tz_src = "host" if prof.timezone is None else "profile"
     print(f"  timezone: {prof.tz()} ({tz_src}) | lang: {prof.lang()}")
     if args.proxy:
-        print(f"  proxy:    {store.mask_proxy(args.proxy)}")
+        suffix = " (local auth relay will start automatically on launch)" if store._proxy_has_auth(args.proxy) else ""
+        print(f"  proxy:    {store.mask_proxy(args.proxy)}{suffix}")
 
 
 def cmd_list(_args) -> None:
@@ -116,7 +182,7 @@ def cmd_list(_args) -> None:
     except store.ProfileError as e:
         sys.exit(str(e))
     if not rows:
-        print("(no profiles yet; create one with `lensku_browser.py create`)")
+        print("(no profiles yet; create one with `lensku_browser.py create` or open `lensku_browser.py webui --open`)")
         return
     print(f"{'NAME':16} {'PRESET':22} {'CORES':>5} {'STATE':10} {'WARN':>4}  {'PROXY'}")
     for r in rows:
@@ -134,12 +200,19 @@ def cmd_list(_args) -> None:
 def cmd_show(args) -> None:
     prof = load_profile(args.name)
     udd = UDD_DIR / args.name
-    if prof.proxy:
+    data = prof.to_dict()
+    has_auth = store._proxy_has_auth(prof.proxy)
+    if prof.proxy and not args.reveal_proxy:
+        data["proxy"] = store.mask_proxy(prof.proxy)
+    elif prof.proxy and args.reveal_proxy:
         print("(contains raw proxy string — redact before sharing logs)")
-    print(json.dumps(prof.to_dict(), ensure_ascii=False, indent=2))
+    print(json.dumps(data, ensure_ascii=False, indent=2))
     print("\nResolved Chromium flags:")
-    for a in prof.to_chrome_args(str(udd)):
+    proxy_for_preview = store.mask_proxy(prof.proxy) if (prof.proxy and not args.reveal_proxy) else prof.proxy
+    for a in prof.to_chrome_args(str(udd), proxy_override=proxy_for_preview):
         print(f"  {a}")
+    if has_auth:
+        print("\nNote: authenticated proxy is routed automatically through a local 127.0.0.1 relay on `launch`.")
 
 
 def cmd_update(args) -> None:
@@ -175,7 +248,8 @@ def cmd_update(args) -> None:
     tz_src = "host" if prof.timezone is None else "profile"
     print(f"  timezone: {prof.tz()} ({tz_src}) | lang: {prof.lang()} | webrtc: {prof.webrtc_policy}")
     if prof.proxy:
-        print(f"  proxy:    {store.mask_proxy(prof.proxy)}")
+        suffix = " (local auth relay on launch)" if store._proxy_has_auth(prof.proxy) else ""
+        print(f"  proxy:    {store.mask_proxy(prof.proxy)}{suffix}")
 
 
 def cmd_launch(args) -> None:
@@ -194,6 +268,8 @@ def cmd_launch(args) -> None:
     print(f">>> Timezone: {prof.tz()} | Lang: {prof.lang()}")
     if prof.proxy:
         print(f">>> Proxy:    {store.mask_proxy(prof.proxy)}")
+    if info.get("relay_port"):
+        print(f">>> Relay:    127.0.0.1:{info['relay_port']} (pid {info['relay_pid']}, local auth relay)")
     if info["port"]:
         print(f">>> CDP port: {info['port']} (http://127.0.0.1:{info['port']}/json)")
     print(f">>> Running (pid {info['pid']}). Stop with: python3 lensku_browser.py stop {args.name}")
@@ -214,7 +290,8 @@ def cmd_ps(_args) -> None:
     for name, info in sorted(live.items()):
         age = int(time.time() - info.get("started_at", 0))
         port = f"  cdp={info['port']}" if info.get("port") else ""
-        print(f"  {name:16} pid {info['pid']:<8} uptime {age}s{port}")
+        relay = f"  relay=:{info['relay_port']}" if info.get("relay_port") else ""
+        print(f"  {name:16} pid {info['pid']:<8} uptime {age}s{port}{relay}")
 
 
 def cmd_selfcheck(args) -> None:
@@ -235,7 +312,7 @@ def cmd_selfcheck(args) -> None:
     try:
         import websocket
     except ImportError:
-        sys.exit("Missing dependency `websocket-client`. Run `uv sync` first.")
+        sys.exit("Missing dependency `websocket-client`. Run `uv sync` or `pip install -e .` first.")
 
     if not args.name:
         sys.exit("Pass --name <profile> to specify which profile to verify against.")
@@ -280,15 +357,24 @@ def cmd_delete(args) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Lensku Browser Profile Manager (Wave 1)")
+    ap = argparse.ArgumentParser(description="Lensku Browser Profile Manager")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    doc = sub.add_parser("doctor", help="Check environment, binary discovery, and optional dependencies")
+    doc.add_argument("--json", action="store_true", help="Print JSON output")
+    doc.set_defaults(func=cmd_doctor)
+
+    ui = sub.add_parser("webui", help="Start the local Profile Manager WebUI (127.0.0.1 only)")
+    ui.add_argument("--port", type=int, default=8760, help="Localhost port (default: 8760)")
+    ui.add_argument("--open", action="store_true", help="Open WebUI in default browser")
+    ui.set_defaults(func=cmd_webui)
 
     sub.add_parser("presets", help="List available device presets").set_defaults(func=cmd_presets)
 
     c = sub.add_parser("create", help="Create a new device profile")
     c.add_argument("name")
     c.add_argument("--preset", required=True, choices=list(PRESETS))
-    c.add_argument("--proxy", default=None, help="Proxy URL without credentials (e.g. socks5://127.0.0.1:1080)")
+    c.add_argument("--proxy", default=None, help="Proxy URL (e.g. socks5://[user:pass@]host:1080 or http://[user:pass@]host:8080)")
     c.add_argument("--timezone", default=None, help="IANA timezone (e.g. America/New_York)")
     c.add_argument("--lang", default=None, help="Accept-Language (e.g. en-US,en)")
     c.add_argument("--force", action="store_true", help="Recreate profile with a fresh seed (rejected while running)")
@@ -298,11 +384,12 @@ def main() -> None:
 
     s = sub.add_parser("show", help="Show profile JSON and resolved Chromium flags")
     s.add_argument("name")
+    s.add_argument("--reveal-proxy", action="store_true", help="Show unmasked proxy credentials")
     s.set_defaults(func=cmd_show)
 
     u = sub.add_parser("update", help="Update mutable runtime settings (identity fields remain immutable)")
     u.add_argument("name")
-    u.add_argument("--proxy", default=None, help="Set proxy URL without credentials (e.g. socks5://127.0.0.1:1080)")
+    u.add_argument("--proxy", default=None, help="Set proxy URL (auth supported via local relay)")
     u.add_argument("--clear-proxy", action="store_true", help="Remove proxy setting")
     u.add_argument("--timezone", default=None, help="Set IANA timezone (e.g. America/New_York)")
     u.add_argument("--clear-timezone", action="store_true", help="Reset timezone to follow host")
@@ -341,8 +428,6 @@ def main() -> None:
         argv, extra = argv[:cut], argv[cut + 1:]
     args = ap.parse_args(argv)
     args.extra = extra
-    if args.cmd not in ("presets", "selfcheck"):
-        _require_linux(args.cmd)
     args.func(args)
 
 

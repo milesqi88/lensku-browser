@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  verify:
-    name: Python, CLI, Build Defaults & Patch Integrity (Python ${{ matrix.python-version }})
+  verify-linux:
+    name: Linux — Python, CLI, WebUI, Proxy Relay, Build & Patch Integrity (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -35,15 +35,21 @@ jobs:
             src/device_profiles.py \
             src/fingerprint_version.py \
             src/profile_store.py \
+            src/proxy_relay.py \
             src/self_verify.py \
+            src/webui.py \
             examples/local-verify/run_demo.py \
+            examples/automation/cdp_minimal.py \
+            examples/automation/playwright_connect.py \
             tools/fp-regress.py \
             tools/golden-snapshot.py \
-            tools/lab-server.py
+            tools/lab-server.py \
+            tools/webui.py
 
-      - name: Verify zero-dependency stdlib-only core imports and CLI presets
+      - name: Verify zero-dependency stdlib-only core imports, doctor, and presets
         run: |
-          python3 -c "import src.device_profiles, src.fingerprint_version, src.profile_store, src.self_verify"
+          python3 -c "import src.device_profiles, src.fingerprint_version, src.profile_store, src.proxy_relay, src.self_verify, src.webui"
+          python3 lensku_browser.py doctor --json
           python3 lensku_browser.py presets
 
       - name: Verify editable package install and lensku-browser entry point
@@ -52,19 +58,25 @@ jobs:
           /tmp/lensku-venv/bin/pip install --no-deps --no-build-isolation -e . || \
             /tmp/lensku-venv/bin/pip install --no-deps -e .
           /tmp/lensku-venv/bin/lensku-browser presets
+          /tmp/lensku-venv/bin/lensku-browser doctor --json >/dev/null
           rm -rf /tmp/lensku-venv
 
-      - name: Verify pure-Python CLI profile CRUD lifecycle (no Chromium binary required)
+      - name: Verify CLI profile CRUD lifecycle and auth proxy masking
         run: |
           TMPHOME=$(mktemp -d)
           export LENSKU_BROWSER_HOME="$TMPHOME"
           python3 lensku_browser.py create ci_acc --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
           python3 lensku_browser.py list | grep -q "ci_acc"
           python3 lensku_browser.py show ci_acc | grep -q -- "--disable-field-trial-config"
-          python3 lensku_browser.py update ci_acc --proxy socks5://127.0.0.1:1080 --timezone Europe/London
+          python3 lensku_browser.py update ci_acc --proxy socks5://alice:s3cr3t@127.0.0.1:1080 --timezone Europe/London
           python3 lensku_browser.py show ci_acc | grep -q "Europe/London"
-          if python3 lensku_browser.py update ci_acc --proxy socks5://user:pass@127.0.0.1:1080 2>/dev/null; then
-            echo "ERROR: embedded proxy credentials should have been rejected" >&2
+          python3 lensku_browser.py show ci_acc | grep -q 'alice:\*\*\*@127.0.0.1:1080'
+          if python3 lensku_browser.py show ci_acc | grep -q "s3cr3t"; then
+            echo "ERROR: proxy password leaked in default show output" >&2
+            exit 1
+          fi
+          if python3 lensku_browser.py update ci_acc --proxy ftp://127.0.0.1:21 2>/dev/null; then
+            echo "ERROR: unsupported proxy scheme should have been rejected" >&2
             exit 1
           fi
           python3 lensku_browser.py delete ci_acc --remove-udd
@@ -74,7 +86,135 @@ jobs:
         run: |
           python3 tools/fp-regress.py --only self_verify profile_integrity
 
-      - name: Verify lab-server CLI & TLS ClientHello parser
+      - name: Verify local proxy relay (HTTP Basic & SOCKS5 RFC 1929) and WebUI security
+        run: |
+          python3 - <<'PY'
+          import asyncio, base64, http.client, json, socket, tempfile, threading, time
+          from pathlib import Path
+          from http.server import ThreadingHTTPServer
+          from src import profile_store as ps, proxy_relay, webui
+
+          # 1. Test HTTP Basic auth relay end-to-end over loopback
+          async def test_http_relay():
+              seen_auth = []
+              async def mock_upstream(r, w):
+                  head = await r.readuntil(b"\r\n\r\n")
+                  seen_auth.append(head)
+                  w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                  await w.drain()
+                  w.close()
+              up = await asyncio.start_server(mock_upstream, "127.0.0.1", 0)
+              up_port = up.sockets[0].getsockname()[1]
+              relay, info = await proxy_relay.start_relay_server(f"http://u1:p1@127.0.0.1:{up_port}")
+              try:
+                  cr, cw = await asyncio.open_connection("127.0.0.1", info["port"])
+                  cw.write(b"GET http://example.test/ HTTP/1.1\r\nHost: example.test\r\n\r\n")
+                  await cw.drain()
+                  resp = await cr.read(4096)
+                  cw.close()
+                  assert resp.endswith(b"ok"), resp
+                  expected = b"Proxy-Authorization: Basic " + base64.b64encode(b"u1:p1")
+                  assert seen_auth and expected in seen_auth[0], seen_auth
+              finally:
+                  relay.close()
+                  up.close()
+
+          # 2. Test SOCKS5 RFC 1929 auth relay end-to-end over loopback
+          async def test_socks5_relay():
+              seen_creds = []
+              async def mock_socks5(r, w):
+                  ver_n = await r.readexactly(2)
+                  methods = await r.readexactly(ver_n[1])
+                  assert 0x02 in methods
+                  w.write(b"\x05\x02")
+                  await w.drain()
+                  av = await r.readexactly(2)
+                  u = await r.readexactly(av[1])
+                  pl = await r.readexactly(1)
+                  p = await r.readexactly(pl[0])
+                  seen_creds.append((u.decode(), p.decode()))
+                  w.write(b"\x01\x00")
+                  await w.drain()
+                  req = await r.readexactly(4)
+                  assert req[3] == 0x03
+                  dlen = (await r.readexactly(1))[0]
+                  dom = await r.readexactly(dlen)
+                  _port = await r.readexactly(2)
+                  assert dom == b"example.test"
+                  w.write(b"\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50")
+                  await w.drain()
+                  msg = await r.readexactly(4)
+                  w.write(b"pong:" + msg)
+                  await w.drain()
+                  w.close()
+              up = await asyncio.start_server(mock_socks5, "127.0.0.1", 0)
+              up_port = up.sockets[0].getsockname()[1]
+              relay, info = await proxy_relay.start_relay_server(f"socks5://alice:s3cr3t@127.0.0.1:{up_port}")
+              try:
+                  cr, cw = await asyncio.open_connection("127.0.0.1", info["port"])
+                  cw.write(b"\x05\x01\x00")
+                  await cw.drain()
+                  assert await cr.readexactly(2) == b"\x05\x00"
+                  dom = b"example.test"
+                  cw.write(b"\x05\x01\x00\x03" + bytes([len(dom)]) + dom + b"\x00\x50")
+                  await cw.drain()
+                  rep = await cr.readexactly(10)
+                  assert rep[1] == 0x00, rep
+                  cw.write(b"ping")
+                  await cw.drain()
+                  echo = await cr.readexactly(9)
+                  cw.close()
+                  assert echo == b"pong:ping", echo
+                  assert seen_creds == [("alice", "s3cr3t")], seen_creds
+              finally:
+                  relay.close()
+                  up.close()
+
+          asyncio.run(test_http_relay())
+          asyncio.run(test_socks5_relay())
+          print("Verified HTTP Basic and SOCKS5 RFC 1929 proxy relays")
+
+          # 3. Test WebUI security (DNS rebinding, Origin block, CRUD + password redaction)
+          orig = (ps.BASE, ps.PROFILES_DIR, ps.UDD_DIR, ps.RUN_DIR)
+          tmp = Path(tempfile.mkdtemp(prefix="lensku-ui-"))
+          ps.BASE, ps.PROFILES_DIR, ps.UDD_DIR, ps.RUN_DIR = tmp, tmp / "profiles", tmp / "udd", tmp / "run"
+          srv = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+          port = srv.server_address[1]
+          th = threading.Thread(target=srv.serve_forever, daemon=True)
+          th.start()
+          try:
+              # DNS rebinding Host rejected
+              c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+              c.putrequest("GET", "/api/profiles", skip_host=True)
+              c.putheader("Host", f"evil.test:{port}")
+              c.endheaders()
+              assert c.getresponse().status == 403
+              c.close()
+
+              # Cross-origin rejected
+              c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+              c.request("GET", "/api/profiles", headers={"Origin": "http://evil.test"})
+              assert c.getresponse().status == 403
+              c.close()
+
+              # Valid create with auth proxy -> password redacted in JSON response
+              c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+              payload = json.dumps({"name": "ui_acc", "preset": "win-nvidia-rtx3060", "proxy": "http://u:mysecret@127.0.0.1:8080"})
+              c.request("POST", "/api/profiles", body=payload, headers={"Content-Type": "application/json"})
+              r = c.getresponse()
+              body = r.read().decode()
+              assert r.status == 201, (r.status, body)
+              assert "mysecret" not in body, body
+              assert "u:***@127.0.0.1:8080" in body, body
+              c.close()
+              print("Verified WebUI origin security, CRUD, and credential redaction")
+          finally:
+              srv.shutdown()
+              srv.server_close()
+              ps.BASE, ps.PROFILES_DIR, ps.UDD_DIR, ps.RUN_DIR = orig
+          PY
+
+      - name: Verify lab-server CLI, --http mode, and TLS ClientHello parser
         run: |
           python3 tools/lab-server.py --help >/dev/null
           python3 - <<'PY'
@@ -83,7 +223,6 @@ jobs:
           mod = importlib.util.module_from_spec(spec)
           spec.loader.exec_module(mod)
 
-          # Build a minimal valid TLS ClientHello with GREASE, ALPN h2, SNI, supported_versions (TLS 1.3)
           sni_host = b"localhost"
           sni_ext = struct.pack("!HHBH", len(sni_host) + 3, len(sni_host) + 3, 0, len(sni_host))[2:] + sni_host
           alpn_ext = struct.pack("!HB", 3, 2) + b"h2"
@@ -118,6 +257,8 @@ jobs:
           bash -n scripts/pull-chromium.sh
           bash -n scripts/apply-patches.sh
           bash -n scripts/build.sh
+          bash -n scripts/package-release.sh
+          bash scripts/package-release.sh --dry-run
           ARGS=$(ARGS_ONLY=1 bash scripts/build.sh)
           echo "$ARGS" | grep -q 'is_chrome_branded=false'
           echo "$ARGS" | grep -q 'proprietary_codecs=false'
@@ -147,3 +288,70 @@ jobs:
 
           print(f"Verified {len(patches)} patches against git apply --stat and THIRD_PARTY_NOTICES.md")
           PY
+
+  verify-windows:
+    name: Windows — Cross-Platform CLI, WebUI & Proxy Relay (Python 3.12)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify cross-platform CLI CRUD, doctor, and profile_integrity on Windows
+        shell: pwsh
+        run: |
+          $env:LENSKU_BROWSER_HOME = Join-Path $env:RUNNER_TEMP "lensku-win-ci"
+          python lensku_browser.py doctor --json | Out-Null
+          python lensku_browser.py presets
+          python lensku_browser.py create win_acc --preset win-nvidia-rtx3060 --proxy "socks5://alice:s3cr3t@127.0.0.1:1080" --timezone America/New_York
+          python lensku_browser.py list
+          $show = python lensku_browser.py show win_acc | Out-String
+          if ($show -match "s3cr3t") { throw "Proxy password leaked in show output" }
+          if (-not ($show -match "alice:\*\*\*@127\.0\.0\.1:1080")) { throw "Masked proxy missing in show output" }
+          python lensku_browser.py update win_acc --timezone Europe/London
+          python lensku_browser.py delete win_acc --remove-udd
+          python tools/fp-regress.py --only self_verify profile_integrity
+
+      - name: Verify proxy relay and WebUI on Windows
+        shell: pwsh
+        run: |
+          python -c @"
+          import asyncio, base64, http.client, json, tempfile, threading
+          from pathlib import Path
+          from http.server import ThreadingHTTPServer
+          from src import profile_store as ps, proxy_relay, webui
+
+          async def check_relay():
+              async def mock_up(r, w):
+                  head = await r.readuntil(b"\r\n\r\n")
+                  assert (b"Proxy-Authorization: Basic " + base64.b64encode(b"u:p")) in head
+                  w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+                  await w.drain()
+                  w.close()
+              up = await asyncio.start_server(mock_up, "127.0.0.1", 0)
+              relay, info = await proxy_relay.start_relay_server(f"http://u:p@127.0.0.1:{up.sockets[0].getsockname()[1]}")
+              cr, cw = await asyncio.open_connection("127.0.0.1", info["port"])
+              cw.write(b"GET http://example.test/ HTTP/1.1\r\nHost: example.test\r\n\r\n")
+              await cw.drain()
+              assert (await cr.read(4096)).endswith(b"ok")
+              cw.close(); relay.close(); up.close()
+
+          asyncio.run(check_relay())
+
+          tmp = Path(tempfile.mkdtemp(prefix="lensku-win-ui-"))
+          ps.BASE, ps.PROFILES_DIR, ps.UDD_DIR, ps.RUN_DIR = tmp, tmp / "profiles", tmp / "udd", tmp / "run"
+          srv = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
+          port = srv.server_address[1]
+          threading.Thread(target=srv.serve_forever, daemon=True).start()
+          c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+          c.request("GET", "/api/status")
+          r = c.getresponse()
+          assert r.status == 200 and json.loads(r.read())["platform"] == "win32"
+          c.close(); srv.shutdown(); srv.server_close()
+          print("Windows relay & WebUI verified")
+          "@

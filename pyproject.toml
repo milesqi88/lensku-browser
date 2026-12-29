@@ -1,14 +1,15 @@
 [project]
 name = "lensku-browser"
-version = "0.1.0"
-description = "Lensku Browser (Wave 1) — Source-available Chromium 149 anti-detection patches, Profile Manager, and local verification suite"
+version = "0.2.0"
+description = "Lensku Browser — Source-available Chromium 149 anti-detection patches, cross-platform Profile Manager, WebUI, local proxy relay, and verification suite"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }
 authors = [{ name = "MilesQi", email = "hi@milesqi.com" }]
 
 # Keep runtime dependencies minimal:
-#   1. `src/device_profiles.py` uses Python stdlib ONLY (zero third-party dependencies).
+#   1. `src/device_profiles.py`, `src/profile_store.py`, `src/proxy_relay.py`,
+#      and `src/webui.py` use Python stdlib ONLY (zero third-party dependencies).
 #   2. The two packages below are only required by CDP verification/regression tools:
 #      - websocket-client (Apache-2.0): CDP connection for selfcheck & fp-regress
 #      - pillow (MIT-CMU): PNG decoding for pixel-level Canvas cross-checks
@@ -32,3 +33,6 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 py-modules = ["lensku_browser"]
 packages = ["src"]
+
+[tool.setuptools.package-data]
+src = ["webui.html"]

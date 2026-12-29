@@ -1,6 +1,6 @@
-# Lensku Browser（第一波 / Wave 1）
+# Lensku Browser
 
-**基于 Chromium 149 源码的反检测补丁集、多开档案管理器与本地自测验证套件（Source Available）**
+**基于 Chromium 149 源码的反检测补丁集、跨平台多开管理器、本地 WebUI 与验证套件（Source Available）**
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
@@ -22,17 +22,18 @@ Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`
 - **极简、可审计**：本仓库**不包含** 47 GB 的 Chromium 上游源码，仅版本控制 12 个纯 BSD 补丁、构建脚本、多开管理工具与零外网依赖的本地验收套件。
 - **确定性与自证闭环**：单档案种子跨重启保持确定性输出，并通过 `tools/fp-regress.py` 与 `tools/golden-snapshot.py` 守护指纹漂移。
 
-Wave 1 基本规格：
-- **锁定上游 Chromium 版本**：`149.0.7827.200`（Linux Stable / x64）
-- **当前支持平台（Wave 1）**：Linux x64（推荐 Ubuntu 22.04 / 24.04；从源码自行编译，Wave 1 不提供预编译安装包）
-- **当前公开阶段**：**第一波（Wave 1 / `v0.1.0`）**——12 个纯 BSD 补丁（0 LGPL 文件）、零外网依赖本地验收
+当前版本规格：
+- **锁定上游 Chromium 版本**：`149.0.7827.200`（12 个纯 BSD 内核补丁，0 LGPL 文件）
+- **Profile Manager / WebUI / 代理转发**：全平台支持（**Linux / macOS / Windows**，纯 Python 标准库，Python >= 3.11）
+- **浏览器构建与运行时目标**：Linux x64（可通过 `scripts/build.sh` 源码构建、`scripts/package-release.sh` 打包运行时压缩包，或通过 `docker compose up` 在 Linux / WSL2 启动）
+- **当前版本**：**`v0.2.0`**（基于 Wave 1 纯 BSD 内核基线的用户使用通道发布）
 
 ```mermaid
 flowchart LR
-  CLI["lensku_browser.py<br/>多开管理 + 单实例租约"] --> DP["src/device_profiles.py<br/>纯标准库预设 + --fp-* 参数"]
-  DP --> BP["Chromium 149 浏览器进程<br/>0002 开关转发 · 0006 UA-CH"]
+  UI["CLI / 本地 WebUI<br/>lensku_browser.py · webui · doctor"] --> PS["跨平台档案与租约层<br/>单实例租约 + 内置账密代理转发"]
+  PS --> BP["Chromium 149 浏览器进程<br/>0002 开关转发 · 0006 UA-CH"]
   BP --> BL["Blink 渲染进程与 Worker<br/>0001 CPU · 0003/0010/0017 Canvas<br/>0004/0011 WebGL · 0005/0012 Audio<br/>0007 WebRTC · 0008 Headless"]
-  BL --> VER["零外网本地验证套件<br/>examples/local-verify · fp-regress<br/>golden-snapshot · lab-server (JA4)"]
+  BL --> VER["验证与自动化接入<br/>local-verify · fp-regress · lab-server<br/>Playwright · Puppeteer · CDP"]
 ```
 
 ---
@@ -58,41 +59,59 @@ flowchart LR
 | [`0012-analyser-frequency-noise.patch`](patches/0012-analyser-frequency-noise.patch) | `AnalyserNode` | 频域读取加噪，`getFloatFrequencyData` 与 `getByteFrequencyData` 自洽 |
 | [`0017-canvas-toblob-noise.patch`](patches/0017-canvas-toblob-noise.patch) | Canvas `toBlob` | 主线程 `toBlob` 走种子加噪路径，保证 `toBlob` ≡ `toDataURL` ≡ `getImageData` |
 
-### 2. Profile Manager 与本地验证套件
+### 2. 跨平台 Profile Manager、本地 WebUI、账密代理转发与验证套件
 
-- **`lensku_browser.py`** 与 **`src/profile_store.py`**：多开档案管理 CLI（`presets` / `create` / `list` / `show` / `update` / `launch` / `ps` / `selfcheck` / `stop` / `delete`），内置原子 `O_EXCL` 单实例租约、`0700/0600` 权限收敛、不可变身份字段保护以及代理串防静默直连校验（拒绝 `user:pass@` 内嵌凭据）。
-- **`src/device_profiles.py`**：纯 Python 标准库设备预设（6 套 Windows/macOS 预设），自动附加 `--disable-field-trial-config`，避免非官方构建因加载 `fieldtrial_testing_config.json` 导致 TLS（JA4）与 JS API 表面偏移。
-- **`src/fingerprint_version.py`** 与 **`tools/golden-snapshot.py`**：可机检的指纹算法版本契约与黄金快照守护。
-- **`src/self_verify.py`**：面向运行中实例的 CDP 内部一致性自证。
-- **`examples/local-verify/`**：不依赖任何外部网站的 3 分钟本地双 Profile 验收示例。
-- **`tools/fp-regress.py`**、**`tools/lab-server.py`**、**`tools/detection-lab.html`**：Wave 1 自动化回归测试套件与本地 HTTPS + TLS JA3/JA4 检测靶场。
+- **`lensku_browser.py`** 与 **`src/profile_store.py`**：跨平台多开档案管理 CLI（`doctor` / `webui` / `presets` / `create` / `list` / `show` / `update` / `launch` / `ps` / `selfcheck` / `stop` / `delete`），支持原子 `O_EXCL` 单实例租约、不可变身份字段保护、二进制自动探测与默认代理凭据脱敏。
+- **`src/webui.py`** 与 **`src/webui.html`**（`lensku-browser webui --open` 或 `python3 tools/webui.py`）：零依赖本地可视化管理界面，仅监听 `127.0.0.1`，内置 Host/Origin/Sec-Fetch-Site 跨站防护，支持新建/编辑配置、一键启停、在线 CDP 自检与参数脱敏查看。
+- **`src/proxy_relay.py`**：纯标准库 `asyncio` 本地回环代理转发器，直接支持带账密的 `http://user:pass@host:port`、`https://...`、`socks5://user:pass@host:port`、`socks5h://...`（HTTP Basic 与 SOCKS5 RFC 1929）。凭据仅通过 stdin 传入（绝不进入命令行参数），随浏览器租约自动启停回收。
+- **`src/device_profiles.py`**：纯 Python 标准库设备预设（6 套 Windows/macOS 预设），自动附加 `--disable-field-trial-config`，保证 TLS（JA4）与 JS API 表面对齐正式版。
+- **`examples/automation/`**：Playwright（`connect_over_cdp`）、Puppeteer（`puppeteer.connect`）与原生 CDP 最小接入模板。
+- **`examples/local-verify/`**、**`tools/fp-regress.py`**、**`tools/golden-snapshot.py`**、**`tools/lab-server.py`**：零外网本地验证套件与 HTTPS/HTTP TLS JA3/JA4 + JS 检测靶场。
+- **`scripts/package-release.sh`**、**`Dockerfile`**、**`docker-compose.yml`**：内置自由编解码/无 Widevine 合规门禁的 Linux 运行时打包脚本与 Docker/WSL2 运行模板。
 
 ---
 
-## 分批公开路线图（Wave 1 未包含项）
+## 分批公开路线图
 
-| 批次 | 计划内容 | 状态 |
+| 阶段 | 范围 | 状态 |
 |---|---|---|
-| **Wave 1** | 12 个纯 BSD 核心补丁 + Profile Manager + 构建脚手架 + 3 分钟本地验收示例（纯源码） | **已发布** |
-| **Wave 2** | Screen 几何与媒体查询伪装（含独立 LGPL 拆分的 `mouse_event.cc`）、字体枚举守卫与 OFL 优先字体脚本、Geolocation / Speech 语音目录、WebGL 能力矩阵（D3D11/Metal）、`mediaDevices` 被动安全合成、拟人输入驱动、本地 WebUI 与 MCP 服务器 | 规划中 |
-| **Wave 3** | Windows D3D12 / Apple Silicon / Intel Mac 全平台 WebGPU 适配器伪装与预编译分发链路（Wave 1 不对预编译包作发布时间承诺） | 规划中 |
+| **Wave 1（`v0.1.0`）** | 12 个纯 BSD 核心补丁 + Linux Profile Manager + 构建脚手架 + 3 分钟本地验收示例 | **已发布** |
+| **用户通道（`v0.2.0`）** | 跨平台 CLI（Linux/macOS/Windows）+ 本地 WebUI + 内置账密代理转发 + `doctor` 诊断 + Playwright/Puppeteer/CDP 示例 + Linux 运行时打包与 Docker/WSL2 模板 | **已发布** |
+| **Wave 2** | Screen 几何与媒体查询伪装（含独立 LGPL 拆分的 `mouse_event.cc`）、字体枚举守卫与 OFL 优先字体脚本、Geolocation / Speech 语音目录、WebGL 能力矩阵（D3D11/Metal）、`mediaDevices` 被动安全合成、拟人输入驱动与 MCP 服务器 | 规划中 |
+| **Wave 3** | Windows D3D12 / Apple Silicon / Intel Mac 全平台 WebGPU 适配器伪装与原生 Windows 便携包分发链路 | 规划中 |
 
 ---
 
-## 无需编译，1 分钟直接体验
+## 无需编译，1 分钟直接体验（Linux / macOS / Windows 全平台）
 
-在下载 47 GB Chromium 源码之前，你可以先零依赖体验设备预设、纯 Python 单元测试，以及内置的本地 HTTPS + TLS JA3/JA4 检测靶场：
+在下载 47 GB Chromium 源码之前，你可以在 **Windows、macOS 或 Linux** 上直接运行环境诊断、打开本地 WebUI 管理档案、测试内置账密代理转发和指纹检测靶场：
 
 ```bash
-# 1. 查看内置设备预设（任意系统可用，Python >= 3.11，零第三方依赖）
-python3 lensku_browser.py presets
+# 1. 一键诊断本机环境、二进制探测与可选依赖
+python3 lensku_browser.py doctor
 
-# 2. 运行纯 Python 断言测试（无需 Chromium 二进制与第三方依赖）
+# 2. 启动本地可视化档案管理 WebUI（127.0.0.1:8760，零第三方依赖）
+python3 lensku_browser.py webui --open
+
+# 3. 运行纯 Python 断言测试（零外部依赖）
 python3 tools/fp-regress.py --only self_verify profile_integrity
 
-# 3. 启动本地 HTTPS + TLS JA3/JA4 + JS 指纹检测靶场（需要本机有 openssl）
-python3 tools/lab-server.py
-# 启动后用你现有的任意浏览器访问 https://127.0.0.1:8443/（以及 /dashboard）查看实时 JA3/JA4 与 JS 面板
+# 4. 启动本地 TLS JA3/JA4 + JS 指纹检测靶场
+python3 tools/lab-server.py          # HTTPS + TLS JA3/JA4（Windows 下自动探测 Git 自带 openssl）
+python3 tools/lab-server.py --http   # 无 openssl 时可降级纯 HTTP 模式体验 JS 检测面板
+```
+
+### Docker / WSL2 一键启动
+
+```bash
+# 在 127.0.0.1:8760 启动 WebUI 与 Linux Chromium 运行时环境
+docker compose up --build
+```
+
+从本地 Linux 构建目录打包干净的运行时压缩包（自动校验 `proprietary_codecs=false`、`enable_widevine=false`、`is_chrome_branded=false`）：
+
+```bash
+bash scripts/package-release.sh ~/chromium/src/out/Default dist/lensku-browser-linux-x64.tar.gz
 ```
 
 ---
@@ -180,19 +199,23 @@ ALL PASSED (48 checks)
 
 </details>
 
-### 4. 管理多开设备档案
+### 4. 管理多开设备档案（CLI 或 WebUI）与接入自动化
 
 ```bash
+# 可视化本地 WebUI（http://127.0.0.1:8760/）
+python3 lensku_browser.py webui --open
+
+# 或使用 CLI（带账密的 HTTP/SOCKS5 代理启动时自动走本地转发器）
 python3 lensku_browser.py presets
 python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
+python3 lensku_browser.py update acc01 --proxy socks5://user:pass@proxy.example:1080 --timezone Europe/London
 python3 lensku_browser.py show acc01
-python3 lensku_browser.py update acc01 --proxy socks5://127.0.0.1:1080 --timezone Europe/London
 python3 lensku_browser.py launch acc01 --debug-port 9222
 uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01
 ```
 
-通过 `--debug-port <port>` 启动后，会在 `http://127.0.0.1:<port>` 暴露标准 Chrome DevTools Protocol (CDP) 接口，供外部 CDP 客户端或自动化驱动接管。
+通过 `--debug-port <port>` 启动后，会在 `http://127.0.0.1:<port>` 暴露标准 Chrome DevTools Protocol (CDP) 接口。**Playwright**、**Puppeteer** 与原生 **CDP** 最小接入示例见 [`examples/automation/`](examples/automation/README.md)。
 
 ### 5. 运行 Wave 1 回归测试与黄金快照比对
 

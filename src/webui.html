@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lensku Browser — Profile Manager</title>
+<style>
+:root{
+  --bg:#0f1117; --panel:#171a23; --line:#282c3a; --fg:#e2e6f0; --dim:#8b93a7;
+  --accent:#5cc8ff; --ok:#52d68a; --warn:#f2ba49; --bad:#f26b63; --chip:#222634;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:13px/1.55 -apple-system,"Segoe UI",Roboto,system-ui,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 18px;flex-wrap:wrap;
+  border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.2px}
+h1 small{color:var(--dim);font-weight:400;margin-left:8px;font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;
+  font-size:11px;border:1px solid var(--line);background:var(--chip);color:var(--dim)}
+.pill.ok{border-color:#265b3d;background:#132a1d;color:#a5ecc0}
+.pill.warn{border-color:#685426;background:#2f2612;color:#f7dfa2}
+button{background:var(--chip);color:var(--fg);border:1px solid var(--line);
+  border-radius:5px;padding:5px 11px;cursor:pointer;font-size:12px;font-family:inherit}
+button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:#1b4f6e;border-color:#2a729c;color:#d6f2ff}
+button.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad)}
+main{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px;padding:14px 18px;align-items:start}
+@media(max-width:1080px){main{grid-template-columns:1fr}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.panel>h2{font-size:12px;margin:0;padding:9px 13px;border-bottom:1px solid var(--line);
+  color:var(--dim);font-weight:600;letter-spacing:.3px;display:flex;justify-content:space-between;align-items:center}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th{text-align:left;color:var(--dim);font-weight:500;padding:7px 10px;
+  border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:var(--panel)}
+td{padding:7px 10px;border-bottom:1px solid #1f222d;white-space:nowrap;
+  max-width:210px;overflow:hidden;text-overflow:ellipsis}
+td[title]{cursor:help}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#1d212e}
+tbody tr.sel{background:#20283a;box-shadow:inset 3px 0 0 var(--accent)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#3c4152;margin-right:7px;vertical-align:middle}
+.dot.on{background:var(--ok);box-shadow:0 0 7px var(--ok)}
+.dim{color:var(--dim)}
+.mono{font-family:ui-monospace,"JetBrains Mono",Menlo,Consolas,monospace}
+.derived{color:var(--dim);font-style:italic}
+.warnbadge{color:var(--warn)}
+.kv{display:grid;grid-template-columns:136px 1fr;gap:4px 12px;padding:11px 13px;font-size:12px}
+.kv dt{color:var(--dim)}
+.kv dd{margin:0;word-break:break-all}
+.tag{display:inline-block;background:var(--chip);border:1px solid var(--line);
+  border-radius:4px;padding:0 6px;font-size:11px;color:var(--dim);margin-left:5px}
+.msg{padding:9px 13px;border-radius:6px;margin:11px 13px;font-size:12px;white-space:pre-wrap}
+.msg.err{background:#3a1d1c;border:1px solid #6e312c;color:#ffbab4}
+.msg.ok{background:#152f1f;border:1px solid #2b6b42;color:#b4f1ca}
+.msg.warn{background:#322813;border:1px solid #6b582a;color:#f5dfa6}
+.actions{display:flex;gap:8px;flex-wrap:wrap;padding:11px 13px;border-top:1px solid var(--line);align-items:center}
+.port-input{width:76px;padding:4px 6px}
+form.grid{padding:13px;display:grid;grid-template-columns:118px 1fr;gap:9px 12px;align-items:center;font-size:12px}
+input,select{background:#101219;color:var(--fg);border:1px solid var(--line);
+  border-radius:5px;padding:5px 8px;font:12px/1.4 inherit;width:100%}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+.hint{grid-column:1/-1;color:var(--dim);font-size:11px;margin:-2px 0 3px}
+pre.args{margin:0;padding:11px 13px;font-size:11px;line-height:1.6;color:#b8c2d4;
+  max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;
+  font-family:ui-monospace,Menlo,Consolas,monospace;border-top:1px solid var(--line)}
+.check-list{padding:8px 13px 13px;font-size:12px;border-top:1px solid var(--line)}
+.check-row{display:flex;gap:8px;padding:3px 0;border-bottom:1px solid #1e222e}
+.check-row .m{width:42px;font-weight:600;flex:none}
+.m.pass{color:var(--ok)} .m.warn{color:var(--warn)} .m.fail{color:var(--bad)}
+.empty{padding:28px 13px;text-align:center;color:var(--dim)}
+</style></head>
+<body>
+<header>
+  <h1>Lensku Browser <small>Profile Manager</small></h1>
+  <span id="count" class="dim"></span>
+  <span id="bin-pill" class="pill">Checking binary…</span>
+  <span style="flex:1"></span>
+  <button id="btn-new" class="primary">+ New Profile</button>
+  <button id="btn-refresh">Refresh</button>
+</header>
+
+<main>
+  <section class="panel">
+    <h2><span>Profiles</span><span class="dim" style="font-weight:400">Loopback only (127.0.0.1)</span></h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Name</th><th>Preset</th><th>Timezone</th><th>Language</th><th>Proxy</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <section class="panel" id="detail">
+    <h2>Detail</h2>
+    <div class="empty">Select a profile on the left or create a new one.</div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let profiles = [], selected = null, presets = {}, statusInfo = null;
+
+async function api(path, opts={}) {
+  const r = await fetch('/api' + path, {
+    headers: {'Content-Type':'application/json'}, ...opts});
+  const d = await r.json().catch(() => ({error:'Non-JSON response'}));
+  if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+  return d;
+}
+
+const proxyCell = p => p.proxy
+  ? `${esc(p.proxy)}${p.proxy_has_auth ? '<span class="tag" title="Authenticated proxy (local relay, password masked)">auth</span>' : ''}`
+  : '<span class="derived">direct</span>';
+
+async function loadStatus() {
+  try {
+    statusInfo = await api('/status');
+    const pill = $('#bin-pill');
+    if (statusInfo.binary_exists) {
+      pill.className = 'pill ok';
+      pill.textContent = 'Binary ready';
+      pill.title = statusInfo.binary;
+    } else {
+      pill.className = 'pill warn';
+      pill.textContent = 'Binary missing (profile CRUD only)';
+      pill.title = `Expected: ${statusInfo.binary}. Set LENSKU_BROWSER_BIN or build via scripts/build.sh.`;
+    }
+  } catch (e) {}
+}
+
+async function loadList(keepSel=true) {
+  profiles = await api('/profiles');
+  const running = profiles.filter(p => p.running).length;
+  $('#count').textContent = `${profiles.length} profiles · ${running} running`;
+  const tb = $('#rows');
+  if (!profiles.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="empty">No profiles yet — click "+ New Profile" to create one.</td></tr>';
+    return;
+  }
+  tb.innerHTML = profiles.map(p => {
+    if (p.error) return `<tr><td colspan="5" class="warnbadge">${esc(p.name)}: ${esc(p.error)}</td></tr>`;
+    const tz = p.timezone_set ? esc(p.timezone) : `<span class="derived">${esc(p.timezone)}</span>`;
+    const lg = p.lang_set ? esc(p.accept_lang) : `<span class="derived">${esc(p.accept_lang)}</span>`;
+    return `<tr data-name="${esc(p.name)}" class="${p.name===selected?'sel':''}">
+      <td><span class="dot ${p.running?'on':''}"></span>${esc(p.name)}${
+        p.warnings ? `<span class="tag warnbadge">${esc(p.warnings)} warn</span>` : ''}${
+        p.running && p.running.port ? `<span class="tag">:${esc(p.running.port)}</span>` : ''}</td>
+      <td class="dim" title="${esc(p.preset)}">${esc(p.preset)}</td>
+      <td>${tz}</td>
+      <td>${lg}</td>
+      <td class="dim mono" title="${esc(p.proxy||'direct')}">${proxyCell(p)}</td>
+    </tr>`;
+  }).join('');
+  tb.querySelectorAll('tr[data-name]').forEach(tr =>
+    tr.onclick = () => showDetail(tr.dataset.name));
+  if (keepSel && selected && profiles.some(p => p.name === selected)) showDetail(selected, true);
+}
+
+async function showDetail(name, quiet=false) {
+  selected = name;
+  document.querySelectorAll('#rows tr').forEach(tr =>
+    tr.classList.toggle('sel', tr.dataset.name === name));
+  let d;
+  try { d = await api('/profiles/' + encodeURIComponent(name)); }
+  catch (e) { return msgInto($('#detail'), 'err', e.message); }
+  const r = d.raw, ef = d.effective;
+  const row = (label, rawv, effv, note) => {
+    const derived = (rawv === null || rawv === undefined || rawv === '');
+    return `<dt>${label}</dt><dd>${derived
+      ? `<span class="derived">${esc(effv)}</span><span class="tag">${esc(note||'default')}</span>`
+      : esc(effv)}</dd>`;
+  };
+  const relayInfo = d.running && d.running.relay_port
+    ? ` · local auth relay :${esc(d.running.relay_port)}` : '';
+  const binOk = !statusInfo || statusInfo.binary_exists;
+
+  $('#detail').innerHTML = `
+    <h2><span>${esc(name)}${d.running ? ' · Running' : ''}</span></h2>
+    ${(d.warnings||[]).length ? `<div class="msg warn">Consistency Warnings\n${d.warnings.map(w=>'· '+esc(w)).join('\n')}</div>` : ''}
+    ${d.running ? `<div class="msg ok">Running · PID ${esc(d.running.pid)}${
+       d.running.port ? ` · CDP 127.0.0.1:${esc(d.running.port)}` : ' · CDP disabled'}${relayInfo}</div>` : ''}
+    <dl class="kv">
+      <dt>Preset</dt><dd>${esc(r.preset)} <span class="tag">${esc(r.os)}</span></dd>
+      <dt>Seed</dt><dd class="mono">${esc(r.seed)} <span class="tag">immutable</span></dd>
+      <dt>FP Version</dt><dd>${d.fp_version==null
+        ? '<span class="derived">unversioned</span>'
+        : (d.fp_version===d.fp_current
+           ? 'v'+esc(d.fp_version)
+           : '<span class="warnbadge">v'+esc(d.fp_version)+' (current v'+esc(d.fp_current)+')</span>')}</dd>
+      <dt>CPU Cores</dt><dd>${esc(r.hardware_concurrency)}</dd>
+      <dt>WebGL Renderer</dt><dd class="dim">${esc(r.webgl_renderer)}</dd>
+      ${row('Timezone', r.timezone, ef.timezone, 'host')}
+      ${row('Accept-Language', r.accept_lang, ef.accept_lang, 'default')}
+      <dt>Screen / Window</dt><dd>${esc(ef.screen_wh.join('×'))} <span class="tag">win ${esc(ef.window_size)}</span>
+        <span class="tag">DPR ${esc(r.device_pixel_ratio)}</span></dd>
+      <dt>WebRTC Policy</dt><dd class="mono">${esc(r.webrtc_policy)}</dd>
+      <dt>Proxy</dt><dd class="mono">${proxyCell({proxy: d.proxy_masked, proxy_has_auth: d.proxy_has_auth})}</dd>
+      <dt>User Data Dir</dt><dd class="dim">${d.udd_exists ? 'Exists (cookies & session retained)' : 'Not created yet'}</dd>
+    </dl>
+    <div class="actions">
+      ${d.running
+        ? `<button class="danger" data-act="stop">Stop</button>
+           ${d.running.port ? `<button class="primary" data-act="selfcheck">Run Self-Check</button>` : ''}`
+        : `<button class="primary" data-act="launch" ${binOk?'':'disabled'}>Launch</button>
+           <button data-act="launch-dbg" ${binOk?'':'disabled'}>Launch + CDP</button>
+           <input id="cdp-port" class="port-input mono" type="number" value="9222" min="1024" max="65535" title="CDP port">
+           <button data-act="edit">Edit Settings</button>`}
+      <button data-act="args">Inspect Flags</button>
+      <button class="danger" data-act="del" ${d.running?'disabled':''}>Delete</button>
+    </div>
+    <div id="extra"></div>`;
+
+  $('#detail').querySelectorAll('[data-act]').forEach(b =>
+    b.onclick = () => act(b.dataset.act, name, b, d));
+  if (!quiet) $('#detail').scrollIntoView({block:'nearest'});
+}
+
+function msgInto(el, kind, text) {
+  const box = el.querySelector('#extra') || el;
+  box.innerHTML = `<div class="msg ${kind}">${esc(text)}</div>`;
+}
+
+async function act(what, name, btn, detailObj) {
+  btn.disabled = true;
+  try {
+    if (what === 'launch' || what === 'launch-dbg') {
+      const pEl = $('#cdp-port');
+      const port = what === 'launch-dbg' ? Number(pEl && pEl.value ? pEl.value : 9222) : null;
+      await api(`/profiles/${encodeURIComponent(name)}/launch`,
+                {method:'POST', body: JSON.stringify(port ? {debug_port: port} : {})});
+      await loadList();
+    } else if (what === 'stop') {
+      await api(`/profiles/${encodeURIComponent(name)}/stop`, {method:'POST'});
+      await loadList();
+    } else if (what === 'selfcheck') {
+      msgInto($('#detail'), 'ok', 'Running CDP self-verification…');
+      const rep = await api(`/profiles/${encodeURIComponent(name)}/selfcheck`, {method:'POST'});
+      const rows = (rep.checks || []).map(c => {
+        const cls = c.ok ? 'pass' : (c.level === 'fail' ? 'fail' : 'warn');
+        const label = c.ok ? 'PASS' : (c.level === 'fail' ? 'FAIL' : 'WARN');
+        return `<div class="check-row"><span class="m ${cls}">${label}</span>` +
+               `<span><strong>${esc(c.name)}</strong>: <span class="dim">${esc(c.detail)}</span></span></div>`;
+      }).join('');
+      $('#extra').innerHTML =
+        `<div class="msg ${rep.ok ? 'ok' : 'err'}">${esc(rep.summary)}</div>` +
+        `<div class="check-list">${rows}</div>`;
+      btn.disabled = false; return;
+    } else if (what === 'edit') {
+      btn.disabled = false;
+      return editForm(name, detailObj);
+    } else if (what === 'del') {
+      if (!confirm(`Delete profile "${name}"?\n\nIts user-data-dir (cookies) will be preserved unless removed via CLI --remove-udd.`)) {
+        btn.disabled = false; return;
+      }
+      await api('/profiles/' + encodeURIComponent(name), {method:'DELETE'});
+      selected = null;
+      $('#detail').innerHTML = '<h2>Detail</h2><div class="empty">Select a profile on the left or create a new one.</div>';
+      await loadList(false);
+    } else if (what === 'args') {
+      const d = await api(`/profiles/${encodeURIComponent(name)}/args`);
+      $('#extra').innerHTML =
+        `<pre class="args">${esc(d.args.join('\n'))}\n\n# Environment variables\n${
+          Object.entries(d.env).map(([k,v])=>`${esc(k)}=${esc(v)}`).join('\n')}</pre>`;
+      btn.disabled = false; return;
+    }
+  } catch (e) {
+    msgInto($('#detail'), 'err', e.message);
+  }
+  btn.disabled = false;
+}
+
+function editForm(name, d) {
+  const r = d.raw;
+  $('#detail').innerHTML = `
+    <h2>Edit Profile · ${esc(name)}</h2>
+    <form class="grid" id="ef">
+      <div class="hint">Only mutable runtime settings can be updated; hardware identity &amp; seed remain immutable.</div>
+      <label>Proxy</label><input name="proxy" value="${esc(d.proxy_has_auth ? '' : (r.proxy || ''))}" placeholder="${d.proxy_has_auth ? 'Leave unchanged or enter new proxy URL (auth supported)' : 'socks5://[user:pass@]host:port or empty for direct'}">
+      <label>Timezone</label><input name="timezone" value="${esc(r.timezone || '')}" placeholder="America/New_York (empty = follow host)">
+      <label>Accept-Language</label><input name="accept_lang" value="${esc(r.accept_lang || '')}" placeholder="en-US,en (empty = default)">
+      <label>WebRTC Policy</label><select name="webrtc_policy">
+        <option value="disable_non_proxied_udp" ${r.webrtc_policy==='disable_non_proxied_udp'?'selected':''}>disable_non_proxied_udp</option>
+        <option value="default_public_interface_only" ${r.webrtc_policy==='default_public_interface_only'?'selected':''}>default_public_interface_only</option>
+      </select>
+      <div></div><div>
+        <button type="submit" class="primary">Save</button>
+        <button type="button" id="cancel">Cancel</button>
+        ${r.proxy ? `<button type="button" id="clear-proxy" class="danger">Clear Proxy</button>` : ''}
+      </div>
+    </form><div id="extra"></div>`;
+  $('#cancel').onclick = () => showDetail(name);
+  if ($('#clear-proxy')) {
+    $('#clear-proxy').onclick = async () => {
+      try {
+        await api('/profiles/' + encodeURIComponent(name), {method:'PATCH', body: JSON.stringify({proxy: null})});
+        await loadList(false);
+        await showDetail(name);
+      } catch (e) { msgInto($('#detail'), 'err', e.message); }
+    };
+  }
+  $('#ef').onsubmit = async ev => {
+    ev.preventDefault();
+    const raw = Object.fromEntries(new FormData(ev.target).entries());
+    const payload = {
+      timezone: raw.timezone.trim() || null,
+      accept_lang: raw.accept_lang.trim() || null,
+      webrtc_policy: raw.webrtc_policy,
+    };
+    if (!d.proxy_has_auth || raw.proxy.trim()) {
+      payload.proxy = raw.proxy.trim() || null;
+    }
+    try {
+      await api('/profiles/' + encodeURIComponent(name), {method:'PATCH', body: JSON.stringify(payload)});
+      await loadList(false);
+      await showDetail(name);
+    } catch (e) { msgInto($('#detail'), 'err', e.message); }
+  };
+}
+
+async function newForm() {
+  if (!Object.keys(presets).length) presets = await api('/presets');
+  $('#detail').innerHTML = `
+    <h2>New Profile</h2>
+    <form class="grid" id="f">
+      <div class="hint">Leave optional fields empty to use consistent defaults. Authenticated HTTP/SOCKS5 proxies are routed through a local loopback relay automatically.</div>
+      <label>Name</label><input name="name" required placeholder="e.g. acc_us01" autofocus>
+      <label>Device Preset</label><select name="preset">${
+        Object.entries(presets).map(([k,v]) =>
+          `<option value="${esc(k)}">${esc(k)} — ${esc(v.os)} (${esc(v.hardware_concurrency)}c)</option>`).join('')}</select>
+      <label>Proxy</label><input name="proxy" placeholder="http://[user:pass@]host:port or socks5://[user:pass@]host:port">
+      <label>Timezone</label><input name="timezone" placeholder="America/New_York (empty = follow host)">
+      <label>Accept-Language</label><input name="accept_lang" placeholder="en-US,en (empty = default)">
+      <label>WebRTC Policy</label><select name="webrtc_policy">
+        <option value="disable_non_proxied_udp">disable_non_proxied_udp (recommended)</option>
+        <option value="default_public_interface_only">default_public_interface_only</option>
+      </select>
+      <div></div><div>
+        <button type="submit" class="primary">Create</button>
+        <button type="button" id="cancel">Cancel</button>
+      </div>
+    </form><div id="extra"></div>`;
+  $('#cancel').onclick = () => selected ? showDetail(selected)
+    : ($('#detail').innerHTML = '<h2>Detail</h2><div class="empty">Select a profile on the left or create a new one.</div>');
+  $('#f').onsubmit = async ev => {
+    ev.preventDefault();
+    const body = Object.fromEntries(new FormData(ev.target).entries());
+    try {
+      await api('/profiles', {method:'POST', body: JSON.stringify(body)});
+      selected = body.name.trim();
+      await loadList(false);
+      await showDetail(selected);
+    } catch (e) { msgInto($('#detail'), 'err', e.message); }
+  };
+}
+
+$('#btn-new').onclick = newForm;
+$('#btn-refresh').onclick = () => { loadStatus(); loadList(); };
+loadStatus();
+loadList(false);
+setInterval(() => loadList(), 5000);
+</script>
+</body></html>

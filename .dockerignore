@@ -1,0 +1,7 @@
+.git
+.venv
+__pycache__
+*.pyc
+dist/
+tools/_lab_cert.crt
+tools/_lab_key.key

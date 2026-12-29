@@ -732,10 +732,6 @@ def test_profile_integrity(binp, rep, port):
         rep.check(not missed, "discriminative", "from_dict rejects malformed numeric/type fields",
                   f"missed={missed}" if missed else "4/4 rejected")
 
-        if sys.platform != "linux":
-            print("  [SKIP] store.save/update persistence checks require Linux POSIX permissions.")
-            return
-
         store.save(store.build_profile("integ_tmp", "win-nvidia-rtx3060"))
         leaked = []
         for f in ({"os": "macos"}, {"webgl_renderer": "x"}, {"fp_version": 9},

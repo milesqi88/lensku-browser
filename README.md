@@ -1,6 +1,6 @@
-# Lensku Browser (Wave 1)
+# Lensku Browser
 
-**Source-Available Chromium 149 Anti-Detection Patch Set, Profile Manager & Local Verification Suite**
+**Source-Available Chromium 149 Anti-Detection Patch Set, Cross-Platform Profile Manager, Local WebUI & Verification Suite**
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
@@ -22,17 +22,18 @@ Why source-level patches instead of JS injection or an opaque fork:
 - **Small & auditable:** Rather than shipping a 47 GB Chromium fork, this repository version-controls **only** 12 minimal pure-BSD patches, build scripts, profile tooling, and zero-external-network verification against a pinned release.
 - **Deterministic & self-verifying:** Per-profile seeds survive browser restarts, and `tools/fp-regress.py` + `tools/golden-snapshot.py` catch cross-path drift automatically.
 
-Key Wave 1 facts:
-- **Pinned Upstream Chromium:** `149.0.7827.200` (Linux Stable / x64)
-- **Target Platform (Wave 1):** Linux x64 (Ubuntu 22.04 / 24.04 recommended; self-build from Chromium source; prebuilt binaries are not included in Wave 1)
-- **Current Release Stage:** **Wave 1 (`v0.1.0`)** (12 pure BSD patches, 0 LGPL patches, zero external network dependency for verification)
+Key release facts:
+- **Pinned Upstream Chromium:** `149.0.7827.200` (12 pure-BSD kernel patches, 0 LGPL patches)
+- **Profile Manager, WebUI & Proxy Relay:** Cross-platform (**Linux / macOS / Windows**, pure Python stdlib, Python >= 3.11)
+- **Browser Build / Runtime Target:** Linux x64 (self-build via `scripts/build.sh`, runtime tarball via `scripts/package-release.sh`, or Docker / WSL2 via `docker compose up`)
+- **Current Version:** **`v0.2.0`** (User Channel Release on Wave 1 pure-BSD kernel base)
 
 ```mermaid
 flowchart LR
-  CLI["lensku_browser.py<br/>Profile Manager + Lease Store"] --> DP["src/device_profiles.py<br/>Stdlib Presets + --fp-* Flags"]
-  DP --> BP["Chromium 149 Browser Process<br/>0002 IPC Forward · 0006 UA-CH"]
+  UI["CLI / Local WebUI<br/>lensku_browser.py · webui · doctor"] --> PS["Cross-Platform Profile Store<br/>Leases + Local Auth Proxy Relay"]
+  PS --> BP["Chromium 149 Browser Process<br/>0002 IPC Forward · 0006 UA-CH"]
   BP --> BL["Blink Renderer & Workers<br/>0001 CPU · 0003/0010/0017 Canvas<br/>0004/0011 WebGL · 0005/0012 Audio<br/>0007 WebRTC · 0008 Headless"]
-  BL --> VER["Zero-External-Network Verifiers<br/>examples/local-verify · fp-regress<br/>golden-snapshot · lab-server (JA4)"]
+  BL --> VER["Verification & Automation<br/>local-verify · fp-regress · lab-server<br/>Playwright · Puppeteer · CDP"]
 ```
 
 ---
@@ -58,41 +59,59 @@ flowchart LR
 | [`0012-analyser-frequency-noise.patch`](patches/0012-analyser-frequency-noise.patch) | `AnalyserNode` | Consistent frequency-domain perturbation across `getFloatFrequencyData` and `getByteFrequencyData` |
 | [`0017-canvas-toblob-noise.patch`](patches/0017-canvas-toblob-noise.patch) | Canvas `toBlob` | Routes main-thread `toBlob` through the seeded encoding path so `toBlob` == `toDataURL` == `getImageData` |
 
-### 2. Profile Manager & Verification Tooling
+### 2. Cross-Platform Profile Manager, WebUI, Proxy Relay & Verification Tooling
 
-- **`lensku_browser.py`** & **`src/profile_store.py`**: Isolated multi-profile CLI (`presets`, `create`, `list`, `show`, `update`, `launch`, `ps`, `selfcheck`, `stop`, `delete`), atomic `O_EXCL` single-instance leases, `0700/0600` storage permissions, immutable identity fields on `update()`, and strict proxy validation (rejects `user:pass@` embedded credentials that Chromium silently ignores).
+- **`lensku_browser.py`** & **`src/profile_store.py`**: Cross-platform multi-profile CLI (`doctor`, `webui`, `presets`, `create`, `list`, `show`, `update`, `launch`, `ps`, `selfcheck`, `stop`, `delete`), atomic `O_EXCL` single-instance leases, immutable identity fields on `update()`, automatic binary discovery, and default proxy credential redaction.
+- **`src/webui.py`** & **`src/webui.html`** (`lensku-browser webui --open` or `python3 tools/webui.py`): Zero-dependency local Profile Manager WebUI bound strictly to `127.0.0.1` with Host/Origin/Sec-Fetch-Site protection, inline profile editing, one-click launch/stop, and inline CDP self-check.
+- **`src/proxy_relay.py`**: Built-in pure-stdlib `asyncio` loopback relay for authenticated upstream proxies (`http://user:pass@host:port`, `https://...`, `socks5://user:pass@host:port`, `socks5h://...`). Credentials are passed over stdin only (never CLI args) and relays stop automatically with the profile lease.
 - **`src/device_profiles.py`**: Pure Python stdlib device presets (`win-nvidia-rtx3060`, `win-nvidia-rtx4070`, `win-intel-uhd630`, `win-amd-rx6600`, `mac-apple-m1`, `mac-apple-m2pro`). Automatically adds `--disable-field-trial-config` so non-official builds match release TLS (JA4) and JS API surfaces.
-- **`src/fingerprint_version.py`** & **`tools/golden-snapshot.py`**: Machine-checkable fingerprint algorithm version contract.
-- **`src/self_verify.py`**: CDP-based internal consistency self-check for running instances.
-- **`examples/local-verify/`**: 3-minute zero-external-network synthetic HTML verification demo comparing two isolated profiles.
-- **`tools/fp-regress.py`**, **`tools/lab-server.py`**, **`tools/detection-lab.html`**: Local regression suite and HTTPS + TLS JA3/JA4 inspection lab.
+- **`examples/automation/`**: Minimal CDP, Playwright (`connect_over_cdp`), and Puppeteer (`puppeteer.connect`) integration templates.
+- **`examples/local-verify/`**, **`tools/fp-regress.py`**, **`tools/golden-snapshot.py`**, **`tools/lab-server.py`**: Zero-external-network verification suite and local HTTPS/HTTP TLS JA3/JA4 + JS detection lab.
+- **`scripts/package-release.sh`**, **`Dockerfile`**, **`docker-compose.yml`**: Compliance-checked Linux runtime tarball packager and Docker/WSL2 setup.
 
 ---
 
-## Phased Public Roadmap (Not Yet Included in Wave 1)
+## Phased Public Roadmap
 
-| Wave | Planned Additions | Status |
+| Stage | Scope | Status |
 |---|---|---|
-| **Wave 1** | 12 pure BSD patches + Profile Manager + build scripts + 3-minute local verification demo (source-only) | **Published** |
-| **Wave 2** | Screen geometry & media query spoofing (with LGPL `mouse_event.cc` cleanly split), font enumeration guard & OFL-first font script, Geolocation & Speech catalog, WebGL capability matrix (D3D11/Metal), `mediaDevices` passive synthesis, human-like CDP input driver, local WebUI & MCP server | Planned |
-| **Wave 3** | Full WebGPU adapter spoofing across Windows D3D12 / Apple Silicon / Intel Mac + prebuilt binary release pipeline (no release date or binary commitment in Wave 1) | Planned |
+| **Wave 1 (`v0.1.0`)** | 12 pure BSD patches + Linux Profile Manager + build scripts + 3-minute local verification demo | **Published** |
+| **User Channel (`v0.2.0`)** | Cross-platform CLI (Linux/macOS/Windows) + Local WebUI + Built-in Auth Proxy Relay + `doctor` + Playwright/Puppeteer/CDP examples + Linux runtime packager & Docker/WSL2 setup | **Published** |
+| **Wave 2** | Screen geometry & media query spoofing (with LGPL `mouse_event.cc` cleanly split), font enumeration guard & OFL-first font script, Geolocation & Speech catalog, WebGL capability matrix (D3D11/Metal), `mediaDevices` passive synthesis, human-like CDP input driver, MCP server | Planned |
+| **Wave 3** | Full WebGPU adapter spoofing across Windows D3D12 / Apple Silicon / Intel Mac + native Windows portable binary pipeline | Planned |
 
 ---
 
-## Try in 1 Minute (No Chromium Build Required)
+## Try in 1 Minute (Any OS — Linux, macOS, or Windows, No Chromium Build Required)
 
-Before fetching 47 GB of Chromium source, you can immediately explore the profile presets, pure-Python verification checks, and the local TLS JA3/JA4 + JS detection lab with any browser you already have:
+Before fetching 47 GB of Chromium source, you can immediately run environment diagnostics, manage profiles in the local WebUI, test the built-in proxy relay, and explore the detection lab on **Windows, macOS, or Linux**:
 
 ```bash
-# 1. Inspect built-in device presets (works on any OS, Python >= 3.11, zero dependencies)
-python3 lensku_browser.py presets
+# 1. Check local environment, binary discovery & optional deps
+python3 lensku_browser.py doctor
 
-# 2. Run pure-Python profile & self-verify unit assertions (no Chromium binary or pip deps needed)
+# 2. Launch the local Profile Manager WebUI (127.0.0.1:8760, zero third-party deps)
+python3 lensku_browser.py webui --open
+
+# 3. Run pure-Python profile & self-verify unit assertions (zero external deps)
 python3 tools/fp-regress.py --only self_verify profile_integrity
 
-# 3. Launch the local HTTPS + TLS JA3/JA4 + JS fingerprint detection lab (requires `openssl`)
-python3 tools/lab-server.py
-# Then open https://127.0.0.1:8443/ (and /dashboard) in any browser to inspect live JA3/JA4 & JS surfaces
+# 4. Launch the local TLS JA3/JA4 + JS fingerprint detection lab
+python3 tools/lab-server.py          # HTTPS + TLS JA3/JA4 (auto-detects openssl / Git for Windows)
+python3 tools/lab-server.py --http   # Plain HTTP fallback for JS checks when openssl is unavailable
+```
+
+### Docker / WSL2 Quick Start
+
+```bash
+# Runs the Profile Manager WebUI + Linux Chromium runtime environment on 127.0.0.1:8760
+docker compose up --build
+```
+
+To package a clean Linux x64 runtime tarball from a local build (verifies `proprietary_codecs=false`, `enable_widevine=false`, `is_chrome_branded=false`):
+
+```bash
+bash scripts/package-release.sh ~/chromium/src/out/Default dist/lensku-browser-linux-x64.tar.gz
 ```
 
 ---
@@ -180,19 +199,23 @@ ALL PASSED (48 checks)
 
 </details>
 
-### 4. Manage Isolated Profiles
+### 4. Manage Isolated Profiles (CLI or WebUI) & Attach Automation
 
 ```bash
+# Visual local WebUI (http://127.0.0.1:8760/)
+python3 lensku_browser.py webui --open
+
+# Or manage via CLI (authenticated HTTP/SOCKS5 proxies are relayed locally automatically)
 python3 lensku_browser.py presets
 python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
+python3 lensku_browser.py update acc01 --proxy socks5://user:pass@proxy.example:1080 --timezone Europe/London
 python3 lensku_browser.py show acc01
-python3 lensku_browser.py update acc01 --proxy socks5://127.0.0.1:1080 --timezone Europe/London
 python3 lensku_browser.py launch acc01 --debug-port 9222
 uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01
 ```
 
-Launching with `--debug-port <port>` exposes a standard Chrome DevTools Protocol (CDP) endpoint on `http://127.0.0.1:<port>` for external CDP clients and automation drivers.
+Launching with `--debug-port <port>` exposes standard Chrome DevTools Protocol (CDP) on `http://127.0.0.1:<port>`. See [`examples/automation/`](examples/automation/README.md) for minimal **Playwright**, **Puppeteer**, and raw **CDP** examples.
 
 ### 5. Run Full Wave 1 Regression & Golden Snapshot Guard
 

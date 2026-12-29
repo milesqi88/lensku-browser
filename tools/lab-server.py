@@ -18,9 +18,11 @@ import collections
 import hashlib
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 
@@ -146,13 +148,38 @@ def parse_client_hello(data):
     }
 
 
+def _find_openssl() -> str | None:
+    found = shutil.which("openssl")
+    if found:
+        return found
+    if sys.platform == "win32":
+        for p in (
+            r"C:\Program Files\Git\usr\bin\openssl.exe",
+            r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+            r"C:\Program Files\OpenSSL-Win64\bin\openssl.exe",
+            r"C:\Program Files (x86)\OpenSSL-Win32\bin\openssl.exe",
+        ):
+            if os.path.isfile(p):
+                return p
+    return None
+
+
 def ensure_cert():
     if os.path.exists(CERT) and os.path.exists(KEY):
         return
-    print(">>> Generating local self-signed TLS certificate ...")
+    openssl = _find_openssl()
+    if not openssl:
+        sys.exit(
+            "Cannot auto-generate local TLS certificate: `openssl` was not found in PATH.\n"
+            "Options:\n"
+            "  1. Run JS fingerprint lab without TLS JA3/JA4: python3 tools/lab-server.py --http\n"
+            "  2. Install OpenSSL (or Git for Windows) and ensure `openssl` is in PATH\n"
+            "  3. Provide an existing cert/key via --cert and --key"
+        )
+    print(f">>> Generating local self-signed TLS certificate via {openssl} ...")
     subprocess.run(
         [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048",
+            openssl, "req", "-x509", "-newkey", "rsa:2048",
             "-keyout", KEY, "-out", CERT,
             "-days", "3650", "-nodes", "-subj", "/CN=lensku-lab.local",
         ],
@@ -287,12 +314,16 @@ def _peek_client_hello(conn, want_max=17000):
 def handle(conn, addr, ctx):
     conn.settimeout(15)
     try:
-        raw = _peek_client_hello(conn)
-        try:
-            tls = parse_client_hello(raw)
-        except Exception as e:
-            tls = {"error": str(e)}
-        s = ctx.wrap_socket(conn, server_side=True)
+        if ctx is not None:
+            raw = _peek_client_hello(conn)
+            try:
+                tls = parse_client_hello(raw)
+            except Exception as e:
+                tls = {"error": str(e)}
+            s = ctx.wrap_socket(conn, server_side=True)
+        else:
+            tls = {"error": "HTTP mode (--http): TLS ClientHello JA3/JA4 inspection requires HTTPS"}
+            s = conn
         req = s.recv(16384).decode("latin1", "ignore")
         method, path, headers, body = parse_req(req)
         if path.startswith("/tls"):
@@ -313,6 +344,8 @@ def handle(conn, addr, ctx):
             if "error" not in tls:
                 record_req(addr[0], headers.get("user-agent"), tls)
                 print(f"  {addr[0]} -> JA4 {tls['ja4']} | JA3 {tls['ja3_hash']}")
+            else:
+                record_req(addr[0], headers.get("user-agent"), {})
             with open(LAB_HTML, "rb") as f:
                 html = f.read()
             http_reply(s, "200 OK", html, "text/html; charset=utf-8")
@@ -333,19 +366,28 @@ def main():
     ap.add_argument("--port", type=int, default=PORT, help=f"Bind port (default: {PORT}, env PORT)")
     ap.add_argument("--cert", default=CERT, help="TLS certificate path (env LENSKU_LAB_CERT)")
     ap.add_argument("--key", default=KEY, help="TLS private key path (env LENSKU_LAB_KEY)")
+    ap.add_argument("--http", action="store_true",
+                    help="Run plain HTTP mode without OpenSSL (JS checks work; TLS JA3/JA4 disabled)")
     args = ap.parse_args()
     HOST, PORT, CERT, KEY = args.host, args.port, args.cert, args.key
 
-    ensure_cert()
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(CERT, KEY)
+    if args.http:
+        ctx = None
+        scheme = "http"
+    else:
+        ensure_cert()
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(CERT, KEY)
+        scheme = "https"
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((HOST, PORT))
     srv.listen(32)
     shown = "127.0.0.1" if HOST in ("0.0.0.0", "") else HOST
-    print(f">>> Lensku Browser Lab: https://{shown}:{PORT}/")
-    print(f">>> Live Dashboard:     https://{shown}:{PORT}/dashboard")
+    print(f">>> Lensku Browser Lab: {scheme}://{shown}:{PORT}/")
+    print(f">>> Live Dashboard:     {scheme}://{shown}:{PORT}/dashboard")
+    if args.http:
+        print(">>> Note: running in --http mode (JS fingerprint checks active; TLS JA3/JA4 requires HTTPS)")
     print(">>> Press Ctrl+C to stop")
     while True:
         conn, addr = srv.accept()

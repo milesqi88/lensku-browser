@@ -15,10 +15,54 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import sys
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 
 from . import fingerprint_version as _fpv
+
+# Common Windows Registry TimeZoneKeyName -> IANA timezone mappings (stdlib-only fallback).
+_WINDOWS_TZ_TO_IANA: dict[str, str] = {
+    "UTC": "UTC",
+    "Coordinated Universal Time": "UTC",
+    "GMT Standard Time": "Europe/London",
+    "Greenwich Standard Time": "Atlantic/Reykjavik",
+    "W. Europe Standard Time": "Europe/Berlin",
+    "Romance Standard Time": "Europe/Paris",
+    "Central European Standard Time": "Europe/Warsaw",
+    "Central Europe Standard Time": "Europe/Budapest",
+    "E. Europe Standard Time": "Europe/Bucharest",
+    "FLE Standard Time": "Europe/Helsinki",
+    "GTB Standard Time": "Europe/Athens",
+    "Russian Standard Time": "Europe/Moscow",
+    "Turkey Standard Time": "Europe/Istanbul",
+    "Eastern Standard Time": "America/New_York",
+    "US Eastern Standard Time": "America/Indiana/Indianapolis",
+    "Central Standard Time": "America/Chicago",
+    "Mountain Standard Time": "America/Denver",
+    "US Mountain Standard Time": "America/Phoenix",
+    "Pacific Standard Time": "America/Los_Angeles",
+    "Alaskan Standard Time": "America/Anchorage",
+    "Hawaiian Standard Time": "Pacific/Honolulu",
+    "Atlantic Standard Time": "America/Halifax",
+    "SA Eastern Standard Time": "America/Buenos_Aires",
+    "E. South America Standard Time": "America/Sao_Paulo",
+    "Central Standard Time (Mexico)": "America/Mexico_City",
+    "China Standard Time": "Asia/Shanghai",
+    "Taipei Standard Time": "Asia/Taipei",
+    "Tokyo Standard Time": "Asia/Tokyo",
+    "Korea Standard Time": "Asia/Seoul",
+    "Singapore Standard Time": "Asia/Singapore",
+    "SE Asia Standard Time": "Asia/Bangkok",
+    "India Standard Time": "Asia/Kolkata",
+    "Arabian Standard Time": "Asia/Dubai",
+    "Israel Standard Time": "Asia/Jerusalem",
+    "AUS Eastern Standard Time": "Australia/Sydney",
+    "E. Australia Standard Time": "Australia/Brisbane",
+    "W. Australia Standard Time": "Australia/Perth",
+    "New Zealand Standard Time": "Pacific/Auckland",
+}
 
 # Strict allowlist for WebRTC IP handling policies that block non-proxied UDP leaks.
 WEBRTC_POLICIES = frozenset({"disable_non_proxied_udp", "default_public_interface_only"})
@@ -50,10 +94,10 @@ class DeviceProfile:
     architecture: str           # UA-CH architecture: x86 / arm
     bitness: str                # UA-CH bitness: 64
     seed: str                   # master seed driving deterministic Canvas/WebGL/Audio noise
-    # Proxy URL such as socks5://127.0.0.1:1080 or http://10.0.0.2:3128.
-    # Never embed user:pass@ credentials: Chromium --proxy-server rejects embedded
-    # credentials and silently falls back to direct connections. Use a local
-    # unauthenticated relay if your upstream proxy requires auth.
+    # Proxy URL such as socks5://127.0.0.1:1080, http://user:pass@host:3128, or
+    # socks5://user:pass@host:1080. When credentials are present, `profile_store.launch()`
+    # automatically starts a local 127.0.0.1 relay (`src/proxy_relay.py`) because
+    # Chromium's `--proxy-server` flag ignores embedded credentials.
     proxy: str | None = None
     webrtc_policy: str = "disable_non_proxied_udp"
     # None = follow host timezone / default en-US,en. Set explicitly when using a proxy.
@@ -81,7 +125,7 @@ class DeviceProfile:
             return f"{sw},{max(sh - 40, 1)}"
         return f"{min(max(w, 1), sw)},{min(max(h, 1), sh)}"
 
-    def to_chrome_args(self, user_data_dir: str) -> list[str]:
+    def to_chrome_args(self, user_data_dir: str, proxy_override: str | None = None) -> list[str]:
         """Translate profile into Chromium command-line flags (Wave 1 subset)."""
         args = [
             f"--user-data-dir={user_data_dir}",
@@ -106,15 +150,19 @@ class DeviceProfile:
             # so TLS (JA4) and JS API surfaces match standard release Chromium/Chrome.
             "--disable-field-trial-config",
         ]
-        if self.proxy:
-            args.append(f"--proxy-server={self.proxy}")
+        effective_proxy = proxy_override if proxy_override is not None else self.proxy
+        if effective_proxy:
+            args.append(f"--proxy-server={effective_proxy}")
         return args
 
     @staticmethod
     def host_timezone() -> str:
-        """Host IANA timezone (used when profile.timezone is None)."""
+        """Host IANA timezone across Linux, macOS, and Windows (stdlib-only)."""
+        env_tz = (os.environ.get("TZ") or "").strip().lstrip(":")
+        if env_tz and ("/" in env_tz or env_tz == "UTC"):
+            return env_tz
         try:
-            v = Path("/etc/timezone").read_text().strip()
+            v = Path("/etc/timezone").read_text(encoding="utf-8").strip()
             if v:
                 return v
         except OSError:
@@ -125,6 +173,23 @@ class DeviceProfile:
                 return link.split("zoneinfo/", 1)[1]
         except OSError:
             pass
+        tzinfo = datetime.now().astimezone().tzinfo
+        key = getattr(tzinfo, "key", None)
+        if isinstance(key, str) and key:
+            return key
+        if sys.platform == "win32":
+            try:
+                import winreg  # type: ignore[import-not-found]
+                with winreg.OpenKey(
+                    winreg.HKEY_LOCAL_MACHINE,
+                    r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+                ) as k:
+                    win_name, _ = winreg.QueryValueEx(k, "TimeZoneKeyName")
+                win_name = str(win_name).split("\x00", 1)[0].strip()
+                if win_name in _WINDOWS_TZ_TO_IANA:
+                    return _WINDOWS_TZ_TO_IANA[win_name]
+            except OSError:
+                pass
         return "UTC"
 
     def tz(self) -> str:

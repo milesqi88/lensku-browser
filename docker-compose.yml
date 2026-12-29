@@ -1,0 +1,20 @@
+services:
+  lensku-browser:
+    build: .
+    image: lensku-browser:local
+    # Uses host loopback so WebUI (127.0.0.1:8760) and CDP (127.0.0.1:9222)
+    # stay strictly bound to 127.0.0.1 without exposing unauthenticated APIs to LAN.
+    # Works natively on Linux and Windows WSL2 Docker Desktop.
+    network_mode: host
+    shm_size: "2gb"
+    environment:
+      LENSKU_BROWSER_HOME: /data/lensku-home
+      LENSKU_BROWSER_BIN: /opt/lensku-browser/chrome
+    volumes:
+      - lensku_home:/data/lensku-home
+      # Optional: mount an unpacked Lensku Browser Linux binary bundle here:
+      # - ./dist/lensku-browser:/opt/lensku-browser:ro
+    command: ["webui", "--port", "8760"]
+
+volumes:
+  lensku_home:

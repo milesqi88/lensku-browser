@@ -9,9 +9,11 @@ Endpoints:
 
 Usage:
   python3 tools/lab-server.py
+  python3 tools/lab-server.py --host 127.0.0.1 --port 8443
   Open https://127.0.0.1:8443 in Lensku Browser (self-signed local cert).
-  Custom cert/key: set LENSKU_LAB_CERT / LENSKU_LAB_KEY environment variables.
+  Custom cert/key: pass --cert / --key or set LENSKU_LAB_CERT / LENSKU_LAB_KEY.
 """
+import argparse
 import collections
 import hashlib
 import json
@@ -325,6 +327,15 @@ def handle(conn, addr, ctx):
 
 
 def main():
+    global HOST, PORT, CERT, KEY
+    ap = argparse.ArgumentParser(description="Lensku Browser local HTTPS + TLS JA3/JA4 detection lab")
+    ap.add_argument("--host", default=HOST, help=f"Bind address (default: {HOST}, env HOST)")
+    ap.add_argument("--port", type=int, default=PORT, help=f"Bind port (default: {PORT}, env PORT)")
+    ap.add_argument("--cert", default=CERT, help="TLS certificate path (env LENSKU_LAB_CERT)")
+    ap.add_argument("--key", default=KEY, help="TLS private key path (env LENSKU_LAB_KEY)")
+    args = ap.parse_args()
+    HOST, PORT, CERT, KEY = args.host, args.port, args.cert, args.key
+
     ensure_cert()
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(CERT, KEY)

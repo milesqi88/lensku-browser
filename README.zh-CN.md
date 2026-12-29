@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[English](README.md) · [项目官网](https://lensku.com/browser/) · [许可说明](https://lensku.com/license/) · 商业与组织授权联系：`hi@milesqi.com`
+[English](README.md) · [项目官网](https://lensku.com/browser/) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [许可说明](https://lensku.com/license/) · 商业授权联系：`hi@milesqi.com`
 
 > **Source Available 声明（非 OSI 开源协议）**  
 > Lensku Browser 原创脚本、Python Profile Manager、验证工具与文档适用 **Lensku Personal Use License 1.0**（[LICENSE](LICENSE)）：个人非商业免费使用；任何组织使用、商业用途及独立/修改版对外分发须事先获得书面授权（`hi@milesqi.com`）。  
@@ -25,7 +25,15 @@ Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`
 Wave 1 基本规格：
 - **锁定上游 Chromium 版本**：`149.0.7827.200`（Linux Stable / x64）
 - **当前支持平台（Wave 1）**：Linux x64（推荐 Ubuntu 22.04 / 24.04；从源码自行编译，Wave 1 不提供预编译安装包）
-- **当前公开阶段**：**第一波（Wave 1）**——12 个纯 BSD 补丁（0 LGPL 文件）、零外网依赖本地验收
+- **当前公开阶段**：**第一波（Wave 1 / `v0.1.0`）**——12 个纯 BSD 补丁（0 LGPL 文件）、零外网依赖本地验收
+
+```mermaid
+flowchart LR
+  CLI["lensku_browser.py<br/>多开管理 + 单实例租约"] --> DP["src/device_profiles.py<br/>纯标准库预设 + --fp-* 参数"]
+  DP --> BP["Chromium 149 浏览器进程<br/>0002 开关转发 · 0006 UA-CH"]
+  BP --> BL["Blink 渲染进程与 Worker<br/>0001 CPU · 0003/0010/0017 Canvas<br/>0004/0011 WebGL · 0005/0012 Audio<br/>0007 WebRTC · 0008 Headless"]
+  BL --> VER["零外网本地验证套件<br/>examples/local-verify · fp-regress<br/>golden-snapshot · lab-server (JA4)"]
+```
 
 ---
 
@@ -52,7 +60,7 @@ Wave 1 基本规格：
 
 ### 2. Profile Manager 与本地验证套件
 
-- **`lensku_browser.py`** 与 **`src/profile_store.py`**：多开档案管理 CLI（`presets` / `create` / `list` / `show` / `launch` / `ps` / `selfcheck` / `stop` / `delete`），内置原子 `O_EXCL` 单实例租约、`0700/0600` 权限收敛、不可变身份字段保护以及代理串防静默直连校验（拒绝 `user:pass@` 内嵌凭据）。
+- **`lensku_browser.py`** 与 **`src/profile_store.py`**：多开档案管理 CLI（`presets` / `create` / `list` / `show` / `update` / `launch` / `ps` / `selfcheck` / `stop` / `delete`），内置原子 `O_EXCL` 单实例租约、`0700/0600` 权限收敛、不可变身份字段保护以及代理串防静默直连校验（拒绝 `user:pass@` 内嵌凭据）。
 - **`src/device_profiles.py`**：纯 Python 标准库设备预设（6 套 Windows/macOS 预设），自动附加 `--disable-field-trial-config`，避免非官方构建因加载 `fieldtrial_testing_config.json` 导致 TLS（JA4）与 JS API 表面偏移。
 - **`src/fingerprint_version.py`** 与 **`tools/golden-snapshot.py`**：可机检的指纹算法版本契约与黄金快照守护。
 - **`src/self_verify.py`**：面向运行中实例的 CDP 内部一致性自证。
@@ -140,12 +148,45 @@ uv run python3 examples/local-verify/run_demo.py
 uv run python3 examples/local-verify/run_demo.py --headed
 ```
 
+<details>
+<summary>真实终端验收输出示例（Chromium 149.0.7827.200，Linux x64 —— 19/19 演示断言 + 48/48 回归）</summary>
+
+```text
+=== 1. Isolation (demo_win vs demo_mac) ===
+  [PASS] OS platform isolated — win=Win32 mac=MacIntel
+  [PASS] CPU hardwareConcurrency isolated — win=12 mac=8
+  [PASS] Canvas fingerprint isolated across seeds — win=82ab0d946dbb mac=ef9fcd12498b
+  [PASS] Audio time & frequency fingerprints isolated across seeds — time 02ce8590a8 vs df2ad3eac9
+  [PASS] WebGL renderer isolated and matches presets — win=Google Inc. (NVIDIA) / mac=Google Inc. (Apple)
+  [PASS] WebGL readPixels fingerprint isolated across seeds — win=0738a90f2987 mac=378222bf2655
+
+=== 2. Restart Determinism (demo_win run #1 vs run #2) ===
+  [PASS] Canvas fingerprint stable across browser restart — 82ab0d946dbb == 82ab0d946dbb
+  [PASS] Audio time & frequency fingerprints stable across restart — 02ce8590a823 == 02ce8590a823
+  [PASS] WebGL readPixels fingerprint stable across restart — 0738a90f2987 == 0738a90f2987
+
+=== 3. Internal Consistency (HTTP / JS / Worker / Canvas / Audio) ===
+  [PASS] demo_win: HTTP Sec-CH-UA headers == JS userAgentData == profile — platform='Windows' arch='x86' bitness='64'
+  [PASS] demo_win: Worker matches main thread (cores + platform) — worker={'hc': 12, 'platform': 'Win32'}
+  [PASS] demo_win: Canvas 3-path pixel parity — mismatched pixels=0 / 13200 (toDataURL==toBlob==getImageData)
+  [PASS] demo_win: Audio getChannelData == copyFromChannel — 02ce8590a823
+  [PASS] demo_win: webdriver=false and outerWidth/Height > 0 — webdriver=False outer=1920x1040
+  ...
+ALL PASSED: 19/19 local verification assertions passed.
+
+# tools/fp-regress.py（全部 10 组）
+ALL PASSED (48 checks)
+```
+
+</details>
+
 ### 4. 管理多开设备档案
 
 ```bash
 python3 lensku_browser.py presets
 python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
 python3 lensku_browser.py show acc01
+python3 lensku_browser.py update acc01 --proxy socks5://127.0.0.1:1080 --timezone Europe/London
 python3 lensku_browser.py launch acc01 --debug-port 9222
 uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01

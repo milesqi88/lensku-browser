@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Python, CLI & Patch Integrity (Python ${{ matrix.python-version }})
+    name: Python, CLI, Build Defaults & Patch Integrity (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -46,20 +46,88 @@ jobs:
           python3 -c "import src.device_profiles, src.fingerprint_version, src.profile_store, src.self_verify"
           python3 lensku_browser.py presets
 
+      - name: Verify editable package install and lensku-browser entry point
+        run: |
+          python3 -m venv /tmp/lensku-venv
+          /tmp/lensku-venv/bin/pip install --no-deps --no-build-isolation -e . || \
+            /tmp/lensku-venv/bin/pip install --no-deps -e .
+          /tmp/lensku-venv/bin/lensku-browser presets
+          rm -rf /tmp/lensku-venv
+
+      - name: Verify pure-Python CLI profile CRUD lifecycle (no Chromium binary required)
+        run: |
+          TMPHOME=$(mktemp -d)
+          export LENSKU_BROWSER_HOME="$TMPHOME"
+          python3 lensku_browser.py create ci_acc --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
+          python3 lensku_browser.py list | grep -q "ci_acc"
+          python3 lensku_browser.py show ci_acc | grep -q -- "--disable-field-trial-config"
+          python3 lensku_browser.py update ci_acc --proxy socks5://127.0.0.1:1080 --timezone Europe/London
+          python3 lensku_browser.py show ci_acc | grep -q "Europe/London"
+          if python3 lensku_browser.py update ci_acc --proxy socks5://user:pass@127.0.0.1:1080 2>/dev/null; then
+            echo "ERROR: embedded proxy credentials should have been rejected" >&2
+            exit 1
+          fi
+          python3 lensku_browser.py delete ci_acc --remove-udd
+          rm -rf "$TMPHOME"
+
       - name: Run pure-Python regression tests (self_verify & profile_integrity)
         run: |
           python3 tools/fp-regress.py --only self_verify profile_integrity
 
-      - name: Verify shell script syntax
+      - name: Verify lab-server CLI & TLS ClientHello parser
+        run: |
+          python3 tools/lab-server.py --help >/dev/null
+          python3 - <<'PY'
+          import importlib.util, struct
+          spec = importlib.util.spec_from_file_location("lab_server", "tools/lab-server.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+
+          # Build a minimal valid TLS ClientHello with GREASE, ALPN h2, SNI, supported_versions (TLS 1.3)
+          sni_host = b"localhost"
+          sni_ext = struct.pack("!HHBH", len(sni_host) + 3, len(sni_host) + 3, 0, len(sni_host))[2:] + sni_host
+          alpn_ext = struct.pack("!HB", 3, 2) + b"h2"
+          sv_ext = struct.pack("!BH", 2, 0x0304)
+          sig_ext = struct.pack("!HHH", 4, 0x0403, 0x0804)
+          exts = b"".join([
+              struct.pack("!HH", 0x0A0A, 0),
+              struct.pack("!HH", 0, len(sni_ext)) + sni_ext,
+              struct.pack("!HH", 16, len(alpn_ext)) + alpn_ext,
+              struct.pack("!HH", 13, len(sig_ext)) + sig_ext,
+              struct.pack("!HH", 43, len(sv_ext)) + sv_ext,
+          ])
+          ciphers = [0x1301, 0x1302, 0x1303, 0xC02B, 0xC02F, 0xC02C, 0xC030, 0xCCA9, 0xCCA8, 0xC013, 0xC014, 0x009C, 0x009D]
+          cipher_bytes = b"".join(struct.pack("!H", c) for c in ciphers)
+          body = (
+              struct.pack("!H", 0x0303) + b"\x00" * 32 + b"\x00" +
+              struct.pack("!H", len(cipher_bytes)) + cipher_bytes +
+              b"\x01\x00" + struct.pack("!H", len(exts)) + exts
+          )
+          hs = struct.pack("!B", 1) + len(body).to_bytes(3, "big") + body
+          rec = struct.pack("!BHH", 0x16, 0x0301, len(hs)) + hs
+          res = mod.parse_client_hello(rec)
+          assert res["sni"] == "localhost", res
+          assert res["alpn"] == ["h2"], res
+          assert res["has_grease"] is True, res
+          assert res["ja4"].startswith("t13d13"), res
+          print("Verified parse_client_hello:", res["ja4"])
+          PY
+
+      - name: Verify shell script syntax & Wave 1 build.sh compliance defaults
         run: |
           bash -n scripts/pull-chromium.sh
           bash -n scripts/apply-patches.sh
           bash -n scripts/build.sh
+          ARGS=$(ARGS_ONLY=1 bash scripts/build.sh)
+          echo "$ARGS" | grep -q 'is_chrome_branded=false'
+          echo "$ARGS" | grep -q 'proprietary_codecs=false'
+          echo "$ARGS" | grep -q 'ffmpeg_branding="Chromium"'
+          echo "$ARGS" | grep -q 'enable_widevine=false'
 
       - name: Validate Wave 1 patch set formatting and THIRD_PARTY_NOTICES alignment
         run: |
           python3 - <<'PY'
-          import pathlib, re, subprocess, sys
+          import pathlib, re, subprocess
 
           patches = sorted(p.name for p in pathlib.Path("patches").glob("*.patch"))
           assert len(patches) == 12, f"Expected 12 Wave 1 patches, found {len(patches)}"

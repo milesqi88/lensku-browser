@@ -10,6 +10,7 @@ Usage:
   python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 [--proxy socks5://127.0.0.1:1080]
   python3 lensku_browser.py list
   python3 lensku_browser.py show acc01
+  python3 lensku_browser.py update acc01 [--proxy socks5://...] [--timezone America/New_York] [--lang en-US,en]
   python3 lensku_browser.py launch acc01 [--debug-port 9222] [--no-sandbox] [-- <extra-chrome-args>]
   python3 lensku_browser.py ps
   python3 lensku_browser.py selfcheck --name acc01 [--debug-port 9222]
@@ -141,6 +142,42 @@ def cmd_show(args) -> None:
         print(f"  {a}")
 
 
+def cmd_update(args) -> None:
+    if store.running(args.name):
+        sys.exit(
+            f"Profile {args.name} is running; stop it before updating: "
+            f"python3 lensku_browser.py stop {args.name}"
+        )
+    fields: dict = {}
+    if args.clear_proxy:
+        fields["proxy"] = None
+    elif args.proxy is not None:
+        fields["proxy"] = args.proxy
+    if args.clear_timezone:
+        fields["timezone"] = None
+    elif args.timezone is not None:
+        fields["timezone"] = args.timezone
+    if args.clear_lang:
+        fields["accept_lang"] = None
+    elif args.lang is not None:
+        fields["accept_lang"] = args.lang
+    if args.webrtc_policy is not None:
+        fields["webrtc_policy"] = args.webrtc_policy
+    if not fields:
+        sys.exit("No fields specified. Pass --proxy/--clear-proxy, --timezone/--clear-timezone, --lang/--clear-lang, or --webrtc-policy.")
+    try:
+        prof = store.update(args.name, fields)
+    except store.ProfileError as e:
+        sys.exit(str(e))
+    print(f"Updated profile {args.name} (seed unchanged: {prof.seed})")
+    for w in prof.geo_consistency_warnings():
+        print(f"  Warning: {w}")
+    tz_src = "host" if prof.timezone is None else "profile"
+    print(f"  timezone: {prof.tz()} ({tz_src}) | lang: {prof.lang()} | webrtc: {prof.webrtc_policy}")
+    if prof.proxy:
+        print(f"  proxy:    {store.mask_proxy(prof.proxy)}")
+
+
 def cmd_launch(args) -> None:
     prof = load_profile(args.name)
     try:
@@ -262,6 +299,18 @@ def main() -> None:
     s = sub.add_parser("show", help="Show profile JSON and resolved Chromium flags")
     s.add_argument("name")
     s.set_defaults(func=cmd_show)
+
+    u = sub.add_parser("update", help="Update mutable runtime settings (identity fields remain immutable)")
+    u.add_argument("name")
+    u.add_argument("--proxy", default=None, help="Set proxy URL without credentials (e.g. socks5://127.0.0.1:1080)")
+    u.add_argument("--clear-proxy", action="store_true", help="Remove proxy setting")
+    u.add_argument("--timezone", default=None, help="Set IANA timezone (e.g. America/New_York)")
+    u.add_argument("--clear-timezone", action="store_true", help="Reset timezone to follow host")
+    u.add_argument("--lang", default=None, help="Set Accept-Language (e.g. en-US,en)")
+    u.add_argument("--clear-lang", action="store_true", help="Reset Accept-Language to default")
+    u.add_argument("--webrtc-policy", default=None, choices=["disable_non_proxied_udp", "default_public_interface_only"],
+                   help="Set WebRTC IP handling policy")
+    u.set_defaults(func=cmd_update)
 
     l = sub.add_parser("launch", help="Launch a profile instance")
     l.add_argument("name")

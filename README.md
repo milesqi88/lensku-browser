@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [License Policy](https://lensku.com/license/) · Commercial & Organizational Inquiries: `hi@milesqi.com`
+[简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [License Policy](https://lensku.com/license/) · Commercial Inquiries: `hi@milesqi.com`
 
 > **Source Available — Not OSI Open Source**  
 > Lensku Browser's original scripts, Python Profile Manager, verification tooling, and documentation are licensed under the **Lensku Personal Use License 1.0** ([LICENSE](LICENSE)): free for personal, non-commercial use; organizational use, commercial use, and standalone redistribution require a separate written license (`hi@milesqi.com`).  
@@ -25,7 +25,15 @@ Why source-level patches instead of JS injection or an opaque fork:
 Key Wave 1 facts:
 - **Pinned Upstream Chromium:** `149.0.7827.200` (Linux Stable / x64)
 - **Target Platform (Wave 1):** Linux x64 (Ubuntu 22.04 / 24.04 recommended; self-build from Chromium source; prebuilt binaries are not included in Wave 1)
-- **Current Release Stage:** **Wave 1** (12 pure BSD patches, 0 LGPL patches, zero external network dependency for verification)
+- **Current Release Stage:** **Wave 1 (`v0.1.0`)** (12 pure BSD patches, 0 LGPL patches, zero external network dependency for verification)
+
+```mermaid
+flowchart LR
+  CLI["lensku_browser.py<br/>Profile Manager + Lease Store"] --> DP["src/device_profiles.py<br/>Stdlib Presets + --fp-* Flags"]
+  DP --> BP["Chromium 149 Browser Process<br/>0002 IPC Forward · 0006 UA-CH"]
+  BP --> BL["Blink Renderer & Workers<br/>0001 CPU · 0003/0010/0017 Canvas<br/>0004/0011 WebGL · 0005/0012 Audio<br/>0007 WebRTC · 0008 Headless"]
+  BL --> VER["Zero-External-Network Verifiers<br/>examples/local-verify · fp-regress<br/>golden-snapshot · lab-server (JA4)"]
+```
 
 ---
 
@@ -52,7 +60,7 @@ Key Wave 1 facts:
 
 ### 2. Profile Manager & Verification Tooling
 
-- **`lensku_browser.py`** & **`src/profile_store.py`**: Isolated multi-profile CLI (`presets`, `create`, `list`, `show`, `launch`, `ps`, `selfcheck`, `stop`, `delete`), atomic `O_EXCL` single-instance leases, `0700/0600` storage permissions, immutable identity fields on `update()`, and strict proxy validation (rejects `user:pass@` embedded credentials that Chromium silently ignores).
+- **`lensku_browser.py`** & **`src/profile_store.py`**: Isolated multi-profile CLI (`presets`, `create`, `list`, `show`, `update`, `launch`, `ps`, `selfcheck`, `stop`, `delete`), atomic `O_EXCL` single-instance leases, `0700/0600` storage permissions, immutable identity fields on `update()`, and strict proxy validation (rejects `user:pass@` embedded credentials that Chromium silently ignores).
 - **`src/device_profiles.py`**: Pure Python stdlib device presets (`win-nvidia-rtx3060`, `win-nvidia-rtx4070`, `win-intel-uhd630`, `win-amd-rx6600`, `mac-apple-m1`, `mac-apple-m2pro`). Automatically adds `--disable-field-trial-config` so non-official builds match release TLS (JA4) and JS API surfaces.
 - **`src/fingerprint_version.py`** & **`tools/golden-snapshot.py`**: Machine-checkable fingerprint algorithm version contract.
 - **`src/self_verify.py`**: CDP-based internal consistency self-check for running instances.
@@ -140,12 +148,45 @@ uv run python3 examples/local-verify/run_demo.py
 uv run python3 examples/local-verify/run_demo.py --headed
 ```
 
+<details>
+<summary>Sample real verification output (Chromium 149.0.7827.200, Linux x64 — 19/19 demo + 48/48 regression)</summary>
+
+```text
+=== 1. Isolation (demo_win vs demo_mac) ===
+  [PASS] OS platform isolated — win=Win32 mac=MacIntel
+  [PASS] CPU hardwareConcurrency isolated — win=12 mac=8
+  [PASS] Canvas fingerprint isolated across seeds — win=82ab0d946dbb mac=ef9fcd12498b
+  [PASS] Audio time & frequency fingerprints isolated across seeds — time 02ce8590a8 vs df2ad3eac9
+  [PASS] WebGL renderer isolated and matches presets — win=Google Inc. (NVIDIA) / mac=Google Inc. (Apple)
+  [PASS] WebGL readPixels fingerprint isolated across seeds — win=0738a90f2987 mac=378222bf2655
+
+=== 2. Restart Determinism (demo_win run #1 vs run #2) ===
+  [PASS] Canvas fingerprint stable across browser restart — 82ab0d946dbb == 82ab0d946dbb
+  [PASS] Audio time & frequency fingerprints stable across restart — 02ce8590a823 == 02ce8590a823
+  [PASS] WebGL readPixels fingerprint stable across restart — 0738a90f2987 == 0738a90f2987
+
+=== 3. Internal Consistency (HTTP / JS / Worker / Canvas / Audio) ===
+  [PASS] demo_win: HTTP Sec-CH-UA headers == JS userAgentData == profile — platform='Windows' arch='x86' bitness='64'
+  [PASS] demo_win: Worker matches main thread (cores + platform) — worker={'hc': 12, 'platform': 'Win32'}
+  [PASS] demo_win: Canvas 3-path pixel parity — mismatched pixels=0 / 13200 (toDataURL==toBlob==getImageData)
+  [PASS] demo_win: Audio getChannelData == copyFromChannel — 02ce8590a823
+  [PASS] demo_win: webdriver=false and outerWidth/Height > 0 — webdriver=False outer=1920x1040
+  ...
+ALL PASSED: 19/19 local verification assertions passed.
+
+# tools/fp-regress.py (10 groups: canvas, webgl, audio, audiobuffer, identity, uach, webrtc, version, self_verify, profile_integrity)
+ALL PASSED (48 checks)
+```
+
+</details>
+
 ### 4. Manage Isolated Profiles
 
 ```bash
 python3 lensku_browser.py presets
 python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 --timezone America/New_York --lang en-US,en
 python3 lensku_browser.py show acc01
+python3 lensku_browser.py update acc01 --proxy socks5://127.0.0.1:1080 --timezone Europe/London
 python3 lensku_browser.py launch acc01 --debug-port 9222
 uv run python3 lensku_browser.py selfcheck --name acc01 --debug-port 9222
 python3 lensku_browser.py stop acc01

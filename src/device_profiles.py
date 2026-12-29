@@ -154,8 +154,11 @@ class DeviceProfile:
     def launch_env(self) -> dict[str, str]:
         """Environment variables required when launching Chromium (TZ + ICU locale)."""
         primary = self.lang().split(",")[0].strip()
-        posix = primary.replace("-", "_") + ".UTF-8"
-        return {"TZ": self.tz(), "LANG": posix, "LC_ALL": posix}
+        lang_tag = primary.replace("-", "_")
+        posix = lang_tag + ".UTF-8"
+        # Also override LANGUAGE so non-English desktop hosts (e.g. LANGUAGE=zh_CN:zh)
+        # do not bleed into Chromium's Intl default locale.
+        return {"TZ": self.tz(), "LANG": posix, "LC_ALL": posix, "LANGUAGE": lang_tag}
 
     def to_dict(self) -> dict:
         return asdict(self)

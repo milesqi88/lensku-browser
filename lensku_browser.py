@@ -135,6 +135,27 @@ def cmd_mcp(_args) -> None:
     mcp_server.main()
 
 
+def cmd_lab(args) -> None:
+    import runpy
+
+    script = Path(__file__).resolve().parent / "tools" / "lab-server.py"
+    if not script.is_file():
+        sys.exit(f"Detection lab script not found: {script}")
+    argv = [str(script), "--host", args.host, "--port", str(args.port)]
+    if args.http:
+        argv.append("--http")
+    if args.cert:
+        argv += ["--cert", args.cert]
+    if args.key:
+        argv += ["--key", args.key]
+    old_argv = sys.argv
+    sys.argv = argv
+    try:
+        runpy.run_path(str(script), run_name="__main__")
+    finally:
+        sys.argv = old_argv
+
+
 def cmd_test_proxy(args) -> None:
     from src import proxy_relay
 
@@ -405,6 +426,14 @@ def main() -> None:
     ui.set_defaults(func=cmd_webui)
 
     sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server for AI agents").set_defaults(func=cmd_mcp)
+
+    lab = sub.add_parser("lab", help="Start the local HTTPS/HTTP TLS JA3/JA4 + JS detection lab")
+    lab.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"), help="Bind address (default: 127.0.0.1)")
+    lab.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8443")), help="Bind port (default: 8443)")
+    lab.add_argument("--http", action="store_true", help="Plain HTTP mode (no OpenSSL required; JS checks only)")
+    lab.add_argument("--cert", default=None, help="TLS certificate path")
+    lab.add_argument("--key", default=None, help="TLS private key path")
+    lab.set_defaults(func=cmd_lab)
 
     tp = sub.add_parser("test-proxy", help="Test a profile's proxy or a raw proxy URL (HTTP/HTTPS/SOCKS5/SOCKS4)")
     tp.add_argument("target_or_profile", help="Profile name or proxy URL (e.g. acc01 or socks5://user:pass@host:1080)")

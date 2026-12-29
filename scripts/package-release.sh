@@ -38,6 +38,7 @@ RUNTIME_FILES=(
   "headless_lib_strings.pak"
   "libEGL.so"
   "libGLESv2.so"
+  "libffmpeg.so"
   "libvk_swiftshader.so"
   "libvulkan.so.1"
   "vk_swiftshader_icd.json"

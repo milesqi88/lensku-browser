@@ -12,12 +12,18 @@
 
 FROM python:3.12-slim-bookworm
 
+# Optional APT mirror override (e.g. --build-arg APT_MIRROR=mirrors.ustc.edu.cn)
+ARG APT_MIRROR=""
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LENSKU_BROWSER_HOME=/data/lensku-home \
     LENSKU_BROWSER_BIN=/opt/lensku-browser/chrome
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN if [ -n "$APT_MIRROR" ]; then \
+      sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; \
+    fi && \
+    apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       openssl \
       fonts-liberation \

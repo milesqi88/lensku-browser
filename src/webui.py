@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 from . import profile_store as ps
+from . import proxy_relay
 from . import self_verify
 from .device_profiles import PRESETS
 
@@ -169,6 +170,21 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and rest == ["presets"]:
                 return self._json({k: v for k, v in PRESETS.items()})
 
+            if method == "POST" and rest == ["proxy", "test"]:
+                b = self._body()
+                url = str(b.get("proxy") or "").strip()
+                if not url:
+                    raise ps.ProfileError("Provide a proxy URL to test.")
+                ps.validate_proxy(url)
+                res = proxy_relay.test_proxy(
+                    url,
+                    target_host=str(b.get("target_host") or "example.com"),
+                    target_port=int(b.get("target_port") or 443),
+                    timeout=min(max(float(b.get("timeout") or 8.0), 1.0), 30.0),
+                )
+                res["proxy_masked"] = ps.mask_proxy(url)
+                return self._json(res)
+
             if method == "GET" and rest == ["profiles"]:
                 return self._json(ps.list_view())
 
@@ -235,6 +251,20 @@ class Handler(BaseHTTPRequestHandler):
                         )
                     rep = _run_selfcheck(name, int(info["port"]))
                     return self._json(rep)
+
+                if method == "POST" and action == "test-proxy":
+                    prof = ps.load(name)
+                    if not prof.proxy:
+                        raise ps.ProfileError(f"Profile {name} has no proxy configured (direct connection).")
+                    b = self._body()
+                    res = proxy_relay.test_proxy(
+                        prof.proxy,
+                        target_host=str(b.get("target_host") or "example.com"),
+                        target_port=int(b.get("target_port") or 443),
+                        timeout=min(max(float(b.get("timeout") or 8.0), 1.0), 30.0),
+                    )
+                    res["proxy_masked"] = ps.mask_proxy(prof.proxy)
+                    return self._json(res)
 
                 if method == "GET" and action == "args":
                     prof = ps.load(name)

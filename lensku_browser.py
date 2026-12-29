@@ -130,6 +130,41 @@ def cmd_webui(args) -> None:
     webui.serve(port=args.port, open_browser=args.open)
 
 
+def cmd_mcp(_args) -> None:
+    from src import mcp_server
+    mcp_server.main()
+
+
+def cmd_test_proxy(args) -> None:
+    from src import proxy_relay
+
+    target = args.target_or_profile
+    if "://" in target:
+        url = target
+        try:
+            store.validate_proxy(url)
+        except store.ProfileError as e:
+            sys.exit(str(e))
+    else:
+        prof = load_profile(target)
+        if not prof.proxy:
+            sys.exit(f"Profile {target} has no proxy configured (direct connection).")
+        url = prof.proxy
+
+    host, _, port_s = args.dest.rpartition(":")
+    if not host or not port_s.isdigit():
+        sys.exit(f"Invalid --dest {args.dest!r}; expected host:port (e.g. example.com:443).")
+    res = proxy_relay.test_proxy(url, target_host=host, target_port=int(port_s), timeout=args.timeout)
+    res["proxy_masked"] = store.mask_proxy(url)
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+    else:
+        mark = "PASS" if res["ok"] else "FAIL"
+        ms = f" ({res['latency_ms']} ms)" if "latency_ms" in res else ""
+        print(f"[{mark}] {res['proxy_masked']}{ms} -> {res.get('detail', '')}")
+    sys.exit(0 if res["ok"] else 1)
+
+
 def cmd_create(args) -> None:
     old_seed: str | None = None
     if args.force:
@@ -368,6 +403,15 @@ def main() -> None:
     ui.add_argument("--port", type=int, default=8760, help="Localhost port (default: 8760)")
     ui.add_argument("--open", action="store_true", help="Open WebUI in default browser")
     ui.set_defaults(func=cmd_webui)
+
+    sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server for AI agents").set_defaults(func=cmd_mcp)
+
+    tp = sub.add_parser("test-proxy", help="Test a profile's proxy or a raw proxy URL (HTTP/HTTPS/SOCKS5/SOCKS4)")
+    tp.add_argument("target_or_profile", help="Profile name or proxy URL (e.g. acc01 or socks5://user:pass@host:1080)")
+    tp.add_argument("--dest", default="example.com:443", help="Probe target host:port (default: example.com:443)")
+    tp.add_argument("--timeout", type=float, default=8.0, help="Socket timeout in seconds (default: 8)")
+    tp.add_argument("--json", action="store_true", help="Print JSON output")
+    tp.set_defaults(func=cmd_test_proxy)
 
     sub.add_parser("presets", help="List available device presets").set_defaults(func=cmd_presets)
 

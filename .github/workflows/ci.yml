@@ -34,6 +34,8 @@ jobs:
             src/__init__.py \
             src/device_profiles.py \
             src/fingerprint_version.py \
+            src/human_input.py \
+            src/mcp_server.py \
             src/profile_store.py \
             src/proxy_relay.py \
             src/self_verify.py \
@@ -44,11 +46,12 @@ jobs:
             tools/fp-regress.py \
             tools/golden-snapshot.py \
             tools/lab-server.py \
+            tools/mcp-server.py \
             tools/webui.py
 
       - name: Verify zero-dependency stdlib-only core imports, doctor, and presets
         run: |
-          python3 -c "import src.device_profiles, src.fingerprint_version, src.profile_store, src.proxy_relay, src.self_verify, src.webui"
+          python3 -c "import src.device_profiles, src.fingerprint_version, src.human_input, src.mcp_server, src.profile_store, src.proxy_relay, src.self_verify, src.webui"
           python3 lensku_browser.py doctor --json
           python3 lensku_browser.py presets
 
@@ -82,9 +85,10 @@ jobs:
           python3 lensku_browser.py delete ci_acc --remove-udd
           rm -rf "$TMPHOME"
 
-      - name: Run pure-Python regression tests (self_verify & profile_integrity)
+      - name: Run pure-Python regression tests and stdlib unit test suite
         run: |
           python3 tools/fp-regress.py --only self_verify profile_integrity
+          python3 -m unittest discover -s tests -v
 
       - name: Verify local proxy relay (HTTP Basic & SOCKS5 RFC 1929) and WebUI security
         run: |
@@ -317,41 +321,7 @@ jobs:
           python lensku_browser.py delete win_acc --remove-udd
           python tools/fp-regress.py --only self_verify profile_integrity
 
-      - name: Verify proxy relay and WebUI on Windows
+      - name: Run stdlib unit test suite (proxy relay, profile store, WebUI, MCP, human input) on Windows
         shell: pwsh
         run: |
-          python -c @"
-          import asyncio, base64, http.client, json, tempfile, threading
-          from pathlib import Path
-          from http.server import ThreadingHTTPServer
-          from src import profile_store as ps, proxy_relay, webui
-
-          async def check_relay():
-              async def mock_up(r, w):
-                  head = await r.readuntil(b"\r\n\r\n")
-                  assert (b"Proxy-Authorization: Basic " + base64.b64encode(b"u:p")) in head
-                  w.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-                  await w.drain()
-                  w.close()
-              up = await asyncio.start_server(mock_up, "127.0.0.1", 0)
-              relay, info = await proxy_relay.start_relay_server(f"http://u:p@127.0.0.1:{up.sockets[0].getsockname()[1]}")
-              cr, cw = await asyncio.open_connection("127.0.0.1", info["port"])
-              cw.write(b"GET http://example.test/ HTTP/1.1\r\nHost: example.test\r\n\r\n")
-              await cw.drain()
-              assert (await cr.read(4096)).endswith(b"ok")
-              cw.close(); relay.close(); up.close()
-
-          asyncio.run(check_relay())
-
-          tmp = Path(tempfile.mkdtemp(prefix="lensku-win-ui-"))
-          ps.BASE, ps.PROFILES_DIR, ps.UDD_DIR, ps.RUN_DIR = tmp, tmp / "profiles", tmp / "udd", tmp / "run"
-          srv = ThreadingHTTPServer(("127.0.0.1", 0), webui.Handler)
-          port = srv.server_address[1]
-          threading.Thread(target=srv.serve_forever, daemon=True).start()
-          c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-          c.request("GET", "/api/status")
-          r = c.getresponse()
-          assert r.status == 200 and json.loads(r.read())["platform"] == "win32"
-          c.close(); srv.shutdown(); srv.server_close()
-          print("Windows relay & WebUI verified")
-          "@
+          python -m unittest discover -s tests -v

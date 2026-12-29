@@ -26,12 +26,233 @@ import asyncio
 import base64
 import json
 import signal
+import socket
 import ssl
+import struct
 import sys
+import time
 from urllib.parse import unquote, urlsplit
 
 RELAY_SCHEMES = frozenset({"http", "https", "socks5", "socks5h"})
+TEST_SCHEMES = frozenset({"http", "https", "socks5", "socks5h", "socks4"})
 BUFFER_SIZE = 65536
+
+_SOCKS5_ERRORS = {
+    0x01: "general SOCKS server failure",
+    0x02: "connection not allowed by ruleset",
+    0x03: "network unreachable",
+    0x04: "host unreachable",
+    0x05: "connection refused",
+    0x06: "TTL expired",
+    0x07: "command not supported",
+    0x08: "address type not supported",
+}
+
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise EOFError("Connection closed by proxy")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def test_proxy(
+    url: str,
+    target_host: str = "example.com",
+    target_port: int = 443,
+    timeout: float = 8.0,
+) -> dict:
+    """Test reachability, authentication, and tunnel establishment of a proxy URL.
+
+    Never returns plaintext proxy credentials.
+    """
+    t0 = time.monotonic()
+    parts = urlsplit(url)
+    scheme = (parts.scheme or "").lower()
+    if scheme not in TEST_SCHEMES:
+        return {
+            "ok": False,
+            "scheme": scheme,
+            "detail": f"Unsupported proxy scheme {scheme!r}; expected {', '.join(sorted(TEST_SCHEMES))}.",
+        }
+    host = parts.hostname
+    try:
+        port = parts.port
+    except ValueError as e:
+        return {"ok": False, "scheme": scheme, "detail": f"Invalid proxy port: {e}"}
+    if not host or port is None:
+        return {"ok": False, "scheme": scheme, "detail": "Proxy URL must include host and port."}
+
+    has_auth = parts.username is not None or parts.password is not None
+    username = unquote(parts.username) if parts.username is not None else ""
+    password = unquote(parts.password) if parts.password is not None else ""
+    target = f"{target_host}:{target_port}"
+
+    sock: socket.socket | None = None
+    try:
+        sock = socket.create_connection((host, port), timeout=timeout)
+        sock.settimeout(timeout)
+        connect_ms = round((time.monotonic() - t0) * 1000, 1)
+
+        if scheme in ("http", "https"):
+            if scheme == "https":
+                ctx = ssl.create_default_context()
+                sock = ctx.wrap_socket(sock, server_hostname=host)
+            lines = [
+                f"CONNECT {target_host}:{target_port} HTTP/1.1",
+                f"Host: {target_host}:{target_port}",
+                "Proxy-Connection: close",
+            ]
+            if has_auth:
+                tok = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode("ascii")
+                lines.append(f"Proxy-Authorization: Basic {tok}")
+            req = ("\r\n".join(lines) + "\r\n\r\n").encode("latin1")
+            sock.sendall(req)
+            resp = bytearray()
+            while b"\r\n\r\n" not in resp and len(resp) < 16384:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                resp.extend(chunk)
+            status_line = bytes(resp).split(b"\r\n", 1)[0].decode("latin1", "replace").strip()
+            latency_ms = round((time.monotonic() - t0) * 1000, 1)
+            parts_st = status_line.split(" ", 2)
+            code = int(parts_st[1]) if len(parts_st) >= 2 and parts_st[1].isdigit() else 0
+            if code == 200:
+                return {
+                    "ok": True,
+                    "scheme": scheme,
+                    "connect_ms": connect_ms,
+                    "latency_ms": latency_ms,
+                    "target": target,
+                    "detail": f"HTTP CONNECT tunnel established ({status_line})",
+                }
+            if code == 407:
+                return {
+                    "ok": False,
+                    "scheme": scheme,
+                    "connect_ms": connect_ms,
+                    "latency_ms": latency_ms,
+                    "target": target,
+                    "detail": "Proxy authentication failed (HTTP 407 Proxy Authentication Required)",
+                }
+            return {
+                "ok": False,
+                "scheme": scheme,
+                "connect_ms": connect_ms,
+                "latency_ms": latency_ms,
+                "target": target,
+                "detail": f"Proxy rejected CONNECT tunnel ({status_line or 'empty response'})",
+            }
+
+        if scheme in ("socks5", "socks5h"):
+            methods = b"\x00\x02" if has_auth else b"\x00"
+            sock.sendall(b"\x05" + bytes([len(methods)]) + methods)
+            sel = _recv_exact(sock, 2)
+            if sel[0] != 0x05:
+                raise ValueError(f"Unexpected SOCKS5 version byte: 0x{sel[0]:02x}")
+            if sel[1] == 0xFF:
+                return {
+                    "ok": False,
+                    "scheme": scheme,
+                    "connect_ms": connect_ms,
+                    "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+                    "target": target,
+                    "detail": "SOCKS5 proxy rejected authentication methods (credentials may be required)",
+                }
+            if sel[1] == 0x02:
+                u_b = username.encode("utf-8")
+                p_b = password.encode("utf-8")
+                sock.sendall(b"\x01" + bytes([len(u_b)]) + u_b + bytes([len(p_b)]) + p_b)
+                auth_rep = _recv_exact(sock, 2)
+                if auth_rep[1] != 0x00:
+                    return {
+                        "ok": False,
+                        "scheme": scheme,
+                        "connect_ms": connect_ms,
+                        "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+                        "target": target,
+                        "detail": "SOCKS5 authentication failed (invalid username or password)",
+                    }
+            elif sel[1] != 0x00:
+                return {
+                    "ok": False,
+                    "scheme": scheme,
+                    "connect_ms": connect_ms,
+                    "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+                    "target": target,
+                    "detail": f"SOCKS5 proxy selected unsupported auth method 0x{sel[1]:02x}",
+                }
+            dom = target_host.encode("idna")
+            sock.sendall(b"\x05\x01\x00\x03" + bytes([len(dom)]) + dom + struct.pack("!H", target_port))
+            rep_head = _recv_exact(sock, 4)
+            latency_ms = round((time.monotonic() - t0) * 1000, 1)
+            if rep_head[1] == 0x00:
+                return {
+                    "ok": True,
+                    "scheme": scheme,
+                    "connect_ms": connect_ms,
+                    "latency_ms": latency_ms,
+                    "target": target,
+                    "detail": "SOCKS5 handshake" + (" + auth" if has_auth else "") + " + CONNECT succeeded",
+                }
+            reason = _SOCKS5_ERRORS.get(rep_head[1], f"error code 0x{rep_head[1]:02x}")
+            return {
+                "ok": False,
+                "scheme": scheme,
+                "connect_ms": connect_ms,
+                "latency_ms": latency_ms,
+                "target": target,
+                "detail": f"SOCKS5 CONNECT failed: {reason}",
+            }
+
+        # socks4 (unauthenticated)
+        if has_auth:
+            return {
+                "ok": False,
+                "scheme": scheme,
+                "connect_ms": connect_ms,
+                "detail": "SOCKS4 does not support username/password authentication.",
+            }
+        dom = target_host.encode("idna")
+        pkt = b"\x04\x01" + struct.pack("!H", target_port) + b"\x00\x00\x00\x01\x00" + dom + b"\x00"
+        sock.sendall(pkt)
+        rep = _recv_exact(sock, 8)
+        latency_ms = round((time.monotonic() - t0) * 1000, 1)
+        if rep[1] == 0x5A:
+            return {
+                "ok": True,
+                "scheme": scheme,
+                "connect_ms": connect_ms,
+                "latency_ms": latency_ms,
+                "target": target,
+                "detail": "SOCKS4 CONNECT succeeded",
+            }
+        return {
+            "ok": False,
+            "scheme": scheme,
+            "connect_ms": connect_ms,
+            "latency_ms": latency_ms,
+            "target": target,
+            "detail": f"SOCKS4 CONNECT rejected (code 0x{rep[1]:02x})",
+        }
+    except Exception as e:
+        return {
+            "ok": False,
+            "scheme": scheme,
+            "latency_ms": round((time.monotonic() - t0) * 1000, 1),
+            "target": target,
+            "detail": f"{type(e).__name__}: {e}",
+        }
+    finally:
+        if sock is not None:
+            try:
+                sock.close()
+            except Exception:
+                pass
 
 
 def parse_upstream(url: str) -> dict:

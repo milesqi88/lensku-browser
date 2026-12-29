@@ -26,7 +26,7 @@ Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`
 - **锁定上游 Chromium 版本**：`149.0.7827.200`（12 个纯 BSD 内核补丁，0 LGPL 文件）
 - **Profile Manager / WebUI / 代理转发**：全平台支持（**Linux / macOS / Windows**，纯 Python 标准库，Python >= 3.11）
 - **浏览器构建与运行时目标**：Linux x64（可通过 `scripts/build.sh` 源码构建、`scripts/package-release.sh` 打包运行时压缩包，或通过 `docker compose up` 在 Linux / WSL2 启动）
-- **当前版本**：**`v0.2.0`**（基于 Wave 1 纯 BSD 内核基线的用户使用通道发布）
+- **当前版本**：**`v0.2.1`**（基于 Wave 1 纯 BSD 内核基线的用户通道 + MCP Server 发布）
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,9 @@ flowchart LR
 - **`src/webui.py`** 与 **`src/webui.html`**（`lensku-browser webui --open` 或 `python3 tools/webui.py`）：零依赖本地可视化管理界面，仅监听 `127.0.0.1`，内置 Host/Origin/Sec-Fetch-Site 跨站防护，支持新建/编辑配置、一键启停、在线 CDP 自检与参数脱敏查看。
 - **`src/proxy_relay.py`**：纯标准库 `asyncio` 本地回环代理转发器，直接支持带账密的 `http://user:pass@host:port`、`https://...`、`socks5://user:pass@host:port`、`socks5h://...`（HTTP Basic 与 SOCKS5 RFC 1929）。凭据仅通过 stdin 传入（绝不进入命令行参数），随浏览器租约自动启停回收。
 - **`src/device_profiles.py`**：纯 Python 标准库设备预设（6 套 Windows/macOS 预设），自动附加 `--disable-field-trial-config`，保证 TLS（JA4）与 JS API 表面对齐正式版。
-- **`examples/automation/`**：Playwright（`connect_over_cdp`）、Puppeteer（`puppeteer.connect`）与原生 CDP 最小接入模板。
+- **`src/mcp_server.py`** 与 **`src/human_input.py`**（`lensku-browser mcp` 或 `python3 tools/mcp-server.py`）：零 MCP SDK 依赖的 stdio JSON-RPC 2.0 服务器，向 AI Agent 提供 13 个工具（档案管理、代理测通、身份自证及按档案种子派生的拟人点击/打字/输入法/滚动），配置示例见 [`examples/mcp/README.md`](examples/mcp/README.md)。
+- **`examples/automation/`**：Playwright（`connect_over_cdp`）、Puppeteer（`puppeteer.connect`）与原生 CDP 最小接入模板；WebUI 详情页同样内置了一键复制代码面板与「测试代理」按钮。
+- **`scripts/start-webui.bat`** 与 **`scripts/start-lab.bat`**：Windows 双击一键启动本地 WebUI 与检测靶场。
 - **`examples/local-verify/`**、**`tools/fp-regress.py`**、**`tools/golden-snapshot.py`**、**`tools/lab-server.py`**：零外网本地验证套件与 HTTPS/HTTP TLS JA3/JA4 + JS 检测靶场。
 - **`scripts/package-release.sh`**、**`Dockerfile`**、**`docker-compose.yml`**：内置自由编解码/无 Widevine 合规门禁的 Linux 运行时打包脚本与 Docker/WSL2 运行模板。
 
@@ -76,8 +78,8 @@ flowchart LR
 | 阶段 | 范围 | 状态 |
 |---|---|---|
 | **Wave 1（`v0.1.0`）** | 12 个纯 BSD 核心补丁 + Linux Profile Manager + 构建脚手架 + 3 分钟本地验收示例 | **已发布** |
-| **用户通道（`v0.2.0`）** | 跨平台 CLI（Linux/macOS/Windows）+ 本地 WebUI + 内置账密代理转发 + `doctor` 诊断 + Playwright/Puppeteer/CDP 示例 + Linux 运行时打包与 Docker/WSL2 模板 | **已发布** |
-| **Wave 2** | Screen 几何与媒体查询伪装（含独立 LGPL 拆分的 `mouse_event.cc`）、字体枚举守卫与 OFL 优先字体脚本、Geolocation / Speech 语音目录、WebGL 能力矩阵（D3D11/Metal）、`mediaDevices` 被动安全合成、拟人输入驱动与 MCP 服务器 | 规划中 |
+| **用户通道（`v0.2.x`）** | 跨平台 CLI（Linux/macOS/Windows）+ 本地 WebUI（含测代理与一键复制代码）+ 内置账密代理转发 + `doctor` / `test-proxy` + MCP 服务器与拟人输入驱动 + Playwright/Puppeteer/CDP 示例 + Windows 双击脚本 + Linux 打包与 Docker/WSL2 模板 | **已发布** |
+| **Wave 2** | Screen 几何与媒体查询伪装（含独立 LGPL 拆分的 `mouse_event.cc`）、字体枚举守卫与 OFL 优先字体脚本、Geolocation / Speech 语音目录、WebGL 能力矩阵（D3D11/Metal）、`mediaDevices` 被动安全合成 | 规划中 |
 | **Wave 3** | Windows D3D12 / Apple Silicon / Intel Mac 全平台 WebGPU 适配器伪装与原生 Windows 便携包分发链路 | 规划中 |
 
 ---

@@ -68,6 +68,8 @@ pre.args{margin:0;padding:11px 13px;font-size:11px;line-height:1.6;color:#b8c2d4
 .check-row{display:flex;gap:8px;padding:3px 0;border-bottom:1px solid #1e222e}
 .check-row .m{width:42px;font-weight:600;flex:none}
 .m.pass{color:var(--ok)} .m.warn{color:var(--warn)} .m.fail{color:var(--bad)}
+.tabs{display:flex;gap:6px;padding:10px 13px 0;border-top:1px solid var(--line);align-items:center}
+.tabs button.active{border-color:var(--accent);color:var(--accent)}
 .empty{padding:28px 13px;text-align:center;color:var(--dim)}
 </style></head>
 <body>
@@ -207,6 +209,8 @@ async function showDetail(name, quiet=false) {
            <button data-act="launch-dbg" ${binOk?'':'disabled'}>Launch + CDP</button>
            <input id="cdp-port" class="port-input mono" type="number" value="9222" min="1024" max="65535" title="CDP port">
            <button data-act="edit">Edit Settings</button>`}
+      ${d.proxy_masked ? `<button data-act="test-proxy">Test Proxy</button>` : ''}
+      <button data-act="snippets">Automation Code</button>
       <button data-act="args">Inspect Flags</button>
       <button class="danger" data-act="del" ${d.running?'disabled':''}>Delete</button>
     </div>
@@ -247,6 +251,16 @@ async function act(what, name, btn, detailObj) {
         `<div class="msg ${rep.ok ? 'ok' : 'err'}">${esc(rep.summary)}</div>` +
         `<div class="check-list">${rows}</div>`;
       btn.disabled = false; return;
+    } else if (what === 'test-proxy') {
+      msgInto($('#detail'), 'ok', 'Testing proxy connectivity & authentication…');
+      const res = await api(`/profiles/${encodeURIComponent(name)}/test-proxy`, {method:'POST', body: '{}'});
+      const ms = res.latency_ms != null ? ` (${res.latency_ms} ms)` : '';
+      msgInto($('#detail'), res.ok ? 'ok' : 'err',
+        `${res.ok ? 'PASS' : 'FAIL'} · ${res.proxy_masked || ''}${ms}\n${res.detail}`);
+      btn.disabled = false; return;
+    } else if (what === 'snippets') {
+      renderSnippets(name, detailObj);
+      btn.disabled = false; return;
     } else if (what === 'edit') {
       btn.disabled = false;
       return editForm(name, detailObj);
@@ -269,6 +283,40 @@ async function act(what, name, btn, detailObj) {
     msgInto($('#detail'), 'err', e.message);
   }
   btn.disabled = false;
+}
+
+function renderSnippets(name, d) {
+  const port = (d.running && d.running.port) ? d.running.port : 9222;
+  const snippets = {
+    playwright: `# 1. Start profile with CDP:\n#    python3 lensku_browser.py launch ${name} --debug-port ${port}\n\nfrom playwright.sync_api import sync_playwright\n\nwith sync_playwright() as p:\n    browser = p.chromium.connect_over_cdp("http://127.0.0.1:${port}")\n    ctx = browser.contexts[0]\n    page = ctx.pages[0] if ctx.pages else ctx.new_page()\n    page.goto("https://example.com")\n    print(page.evaluate("() => [navigator.platform, navigator.webdriver]"))\n    browser.close()`,
+    puppeteer: `// 1. Start profile with CDP:\n//    python3 lensku_browser.py launch ${name} --debug-port ${port}\n\nimport puppeteer from "puppeteer-core";\n\nconst browser = await puppeteer.connect({ browserURL: "http://127.0.0.1:${port}", defaultViewport: null });\nconst [page] = await browser.pages();\nawait page.goto("https://example.com");\nconsole.log(await page.evaluate(() => [navigator.platform, navigator.webdriver]));\nawait browser.disconnect();`,
+    cdp: `# 1. Start profile with CDP:\n#    python3 lensku_browser.py launch ${name} --debug-port ${port}\n# 2. Run built-in minimal CDP client:\npython3 examples/automation/cdp_minimal.py --port ${port} --url https://example.com\n\n# 3. Verify internal consistency:\npython3 lensku_browser.py selfcheck --name ${name} --debug-port ${port}`,
+  };
+  let cur = 'playwright';
+  const draw = () => {
+    $('#extra').innerHTML = `
+      <div class="tabs">
+        <button data-tab="playwright" class="${cur==='playwright'?'active':''}">Playwright (Python)</button>
+        <button data-tab="puppeteer" class="${cur==='puppeteer'?'active':''}">Puppeteer (Node.js)</button>
+        <button data-tab="cdp" class="${cur==='cdp'?'active':''}">Raw CDP / CLI</button>
+        <span style="flex:1"></span>
+        <button id="copy-snip" class="primary">Copy</button>
+      </div>
+      <pre class="args" id="snip-code">${esc(snippets[cur])}</pre>`;
+    $('#extra').querySelectorAll('[data-tab]').forEach(b => {
+      b.onclick = () => { cur = b.dataset.tab; draw(); };
+    });
+    $('#copy-snip').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(snippets[cur]);
+        $('#copy-snip').textContent = 'Copied!';
+        setTimeout(() => { if ($('#copy-snip')) $('#copy-snip').textContent = 'Copy'; }, 1500);
+      } catch (e) {
+        $('#copy-snip').textContent = 'Select & Ctrl+C';
+      }
+    };
+  };
+  draw();
 }
 
 function editForm(name, d) {
@@ -338,9 +386,21 @@ async function newForm() {
       </select>
       <div></div><div>
         <button type="submit" class="primary">Create</button>
+        <button type="button" id="test-new-proxy">Test Proxy</button>
         <button type="button" id="cancel">Cancel</button>
       </div>
     </form><div id="extra"></div>`;
+  $('#test-new-proxy').onclick = async () => {
+    const proxyVal = ($('#f input[name="proxy"]').value || '').trim();
+    if (!proxyVal) return msgInto($('#detail'), 'warn', 'Enter a proxy URL first to test it.');
+    msgInto($('#detail'), 'ok', 'Testing proxy connectivity & authentication…');
+    try {
+      const res = await api('/proxy/test', {method:'POST', body: JSON.stringify({proxy: proxyVal})});
+      const ms = res.latency_ms != null ? ` (${res.latency_ms} ms)` : '';
+      msgInto($('#detail'), res.ok ? 'ok' : 'err',
+        `${res.ok ? 'PASS' : 'FAIL'} · ${res.proxy_masked || ''}${ms}\n${res.detail}`);
+    } catch (e) { msgInto($('#detail'), 'err', e.message); }
+  };
   $('#cancel').onclick = () => selected ? showDetail(selected)
     : ($('#detail').innerHTML = '<h2>Detail</h2><div class="empty">Select a profile on the left or create a new one.</div>');
   $('#f').onsubmit = async ev => {

@@ -390,6 +390,14 @@ def all_running() -> dict[str, dict]:
     return out
 
 
+def occupant_of_port(port: int) -> str | None:
+    """Return the profile name currently holding the given CDP debug port, if any."""
+    for name, info in all_running().items():
+        if info.get("port") == port:
+            return name
+    return None
+
+
 def _port_taken(port: int) -> bool:
     with socket.socket() as s:
         return s.connect_ex(("127.0.0.1", port)) == 0

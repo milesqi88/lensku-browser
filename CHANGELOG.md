@@ -2,6 +2,15 @@
 
 All notable changes to Lensku Browser are documented in this file.
 
+## [0.2.1] — 2026-12-29 (WebUI UX Polish, Proxy Probe, Windows Launchers & MCP Server)
+
+### Added
+- **Built-in Proxy Connectivity & Auth Probe**: `src/proxy_relay.py:test_proxy()` + `lensku-browser test-proxy <profile-or-url>` + WebUI `Test Proxy` buttons (both pre-save in Create Profile and in Profile Detail), testing HTTP/HTTPS CONNECT (including 407 auth checks), SOCKS5 RFC 1929 auth + CONNECT, and SOCKS4 without leaking credentials.
+- **WebUI Automation Snippets Panel**: one-click copyable Playwright (Python), Puppeteer (Node.js), and Raw CDP / CLI snippets pre-filled with the selected profile name and active CDP port.
+- **Windows Double-Click Launchers**: `scripts/start-webui.bat` and `scripts/start-lab.bat` (auto-detects `.venv` / `py -3` / `python` and falls back to `--http` when OpenSSL is absent).
+- **MCP Server & Per-Seed Human-Like Input Driver** (`src/mcp_server.py`, `src/human_input.py`, `tools/mcp-server.py`, `lensku-browser mcp`, `examples/mcp/README.md`): zero-MCP-SDK stdio JSON-RPC 2.0 server with 13 tools (`list_profiles`, `create_profile`, `update_profile`, `test_proxy`, `open_profile`, `close_profile`, `list_pages`, `verify_identity`, `human_click`, `human_type`, `human_type_ime`, `human_scroll`, `human_press_key`).
+- **Stdlib Unit Test Suite (`tests/`)**: `test_proxy_relay.py`, `test_profile_store.py`, `test_webui.py`, and `test_mcp_server.py` running on both Linux and Windows CI.
+
 ## [0.2.0] — 2026-12-29 (User Channel Release on Wave 1 Kernel Base)
 
 ### Added

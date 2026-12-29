@@ -26,7 +26,7 @@ Key release facts:
 - **Pinned Upstream Chromium:** `149.0.7827.200` (12 pure-BSD kernel patches, 0 LGPL patches)
 - **Profile Manager, WebUI & Proxy Relay:** Cross-platform (**Linux / macOS / Windows**, pure Python stdlib, Python >= 3.11)
 - **Browser Build / Runtime Target:** Linux x64 (self-build via `scripts/build.sh`, runtime tarball via `scripts/package-release.sh`, or Docker / WSL2 via `docker compose up`)
-- **Current Version:** **`v0.2.0`** (User Channel Release on Wave 1 pure-BSD kernel base)
+- **Current Version:** **`v0.2.1`** (User Channel + MCP Server Release on Wave 1 pure-BSD kernel base)
 
 ```mermaid
 flowchart LR
@@ -65,7 +65,9 @@ flowchart LR
 - **`src/webui.py`** & **`src/webui.html`** (`lensku-browser webui --open` or `python3 tools/webui.py`): Zero-dependency local Profile Manager WebUI bound strictly to `127.0.0.1` with Host/Origin/Sec-Fetch-Site protection, inline profile editing, one-click launch/stop, and inline CDP self-check.
 - **`src/proxy_relay.py`**: Built-in pure-stdlib `asyncio` loopback relay for authenticated upstream proxies (`http://user:pass@host:port`, `https://...`, `socks5://user:pass@host:port`, `socks5h://...`). Credentials are passed over stdin only (never CLI args) and relays stop automatically with the profile lease.
 - **`src/device_profiles.py`**: Pure Python stdlib device presets (`win-nvidia-rtx3060`, `win-nvidia-rtx4070`, `win-intel-uhd630`, `win-amd-rx6600`, `mac-apple-m1`, `mac-apple-m2pro`). Automatically adds `--disable-field-trial-config` so non-official builds match release TLS (JA4) and JS API surfaces.
-- **`examples/automation/`**: Minimal CDP, Playwright (`connect_over_cdp`), and Puppeteer (`puppeteer.connect`) integration templates.
+- **`src/mcp_server.py`** & **`src/human_input.py`** (`lensku-browser mcp` or `python3 tools/mcp-server.py`): Zero-MCP-SDK stdio JSON-RPC 2.0 MCP server with 13 tools for AI agents (profile lifecycle, proxy probe, identity self-check, and per-seed human-like CDP click/type/IME/scroll). See [`examples/mcp/README.md`](examples/mcp/README.md).
+- **`examples/automation/`**: Minimal CDP, Playwright (`connect_over_cdp`), and Puppeteer (`puppeteer.connect`) integration templates. Also available as 1-click copyable snippets inside the WebUI.
+- **`scripts/start-webui.bat`** & **`scripts/start-lab.bat`**: Windows double-click launchers for the local WebUI and Detection Lab.
 - **`examples/local-verify/`**, **`tools/fp-regress.py`**, **`tools/golden-snapshot.py`**, **`tools/lab-server.py`**: Zero-external-network verification suite and local HTTPS/HTTP TLS JA3/JA4 + JS detection lab.
 - **`scripts/package-release.sh`**, **`Dockerfile`**, **`docker-compose.yml`**: Compliance-checked Linux runtime tarball packager and Docker/WSL2 setup.
 
@@ -76,8 +78,8 @@ flowchart LR
 | Stage | Scope | Status |
 |---|---|---|
 | **Wave 1 (`v0.1.0`)** | 12 pure BSD patches + Linux Profile Manager + build scripts + 3-minute local verification demo | **Published** |
-| **User Channel (`v0.2.0`)** | Cross-platform CLI (Linux/macOS/Windows) + Local WebUI + Built-in Auth Proxy Relay + `doctor` + Playwright/Puppeteer/CDP examples + Linux runtime packager & Docker/WSL2 setup | **Published** |
-| **Wave 2** | Screen geometry & media query spoofing (with LGPL `mouse_event.cc` cleanly split), font enumeration guard & OFL-first font script, Geolocation & Speech catalog, WebGL capability matrix (D3D11/Metal), `mediaDevices` passive synthesis, human-like CDP input driver, MCP server | Planned |
+| **User Channel (`v0.2.x`)** | Cross-platform CLI (Linux/macOS/Windows) + Local WebUI (with proxy test & code snippets) + Built-in Auth Proxy Relay + `doctor` / `test-proxy` + MCP Server & human-like CDP input + Playwright/Puppeteer/CDP examples + Windows launchers + Linux packager & Docker/WSL2 setup | **Published** |
+| **Wave 2** | Screen geometry & media query spoofing (with LGPL `mouse_event.cc` cleanly split), font enumeration guard & OFL-first font script, Geolocation & Speech catalog, WebGL capability matrix (D3D11/Metal), `mediaDevices` passive synthesis | Planned |
 | **Wave 3** | Full WebGPU adapter spoofing across Windows D3D12 / Apple Silicon / Intel Mac + native Windows portable binary pipeline | Planned |
 
 ---

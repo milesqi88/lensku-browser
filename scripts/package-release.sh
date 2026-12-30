@@ -107,7 +107,7 @@ cp -f "${REPO_ROOT}/THIRD_PARTY_NOTICES.md" "${BUNDLE}/THIRD_PARTY_NOTICES.md"
 
 mkdir -p "$(dirname "${ARCHIVE}")"
 tar -C "${STAGE}" -czf "${ARCHIVE}" "lensku-browser"
-sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+(cd "$(dirname "${ARCHIVE}")" && sha256sum "$(basename "${ARCHIVE}")" > "$(basename "${ARCHIVE}").sha256")
 
 echo ">>> Packaged ${copied} runtime files (+ locales & notices) into:"
 echo "    ${ARCHIVE} ($(du -h "${ARCHIVE}" | cut -f1))"

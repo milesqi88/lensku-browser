@@ -103,10 +103,27 @@ python3 tools/lab-server.py          # HTTPS + TLS JA3/JA4 (auto-detects openssl
 python3 tools/lab-server.py --http   # Plain HTTP fallback for JS checks when openssl is unavailable
 ```
 
+### Prebuilt Linux x64 Binary (Zero Compile — Linux / WSL2 / Docker)
+
+Download the Wave 1 pure-BSD Linux x64 runtime tarball from [GitHub Releases](https://github.com/milesqi88/lensku-browser/releases/latest) (197 MB, free codecs, dynamic LGPL `libffmpeg.so`, `enable_widevine=false`, `is_chrome_branded=false`):
+
+```bash
+curl -LO https://github.com/milesqi88/lensku-browser/releases/download/v0.2.1/lensku-browser-linux-x64.tar.gz
+curl -LO https://github.com/milesqi88/lensku-browser/releases/download/v0.2.1/lensku-browser-linux-x64.tar.gz.sha256
+sha256sum -c lensku-browser-linux-x64.tar.gz.sha256
+mkdir -p ~/.lensku-browser/bin
+tar -xzf lensku-browser-linux-x64.tar.gz --strip-components=1 -C ~/.lensku-browser/bin
+
+# Auto-detected immediately by CLI and WebUI — no LENSKU_BROWSER_BIN needed:
+python3 lensku_browser.py doctor
+python3 lensku_browser.py webui --open
+```
+
 ### Docker / WSL2 Quick Start
 
 ```bash
 # Runs the Profile Manager WebUI + Linux Chromium runtime environment on 127.0.0.1:8760
+# (Optionally pass --build-arg APT_MIRROR=mirrors.ustc.edu.cn for faster Debian mirror builds)
 docker compose up --build
 ```
 

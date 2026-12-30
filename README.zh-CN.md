@@ -103,10 +103,27 @@ python3 tools/lab-server.py          # HTTPS + TLS JA3/JA4（Windows 下自动�
 python3 tools/lab-server.py --http   # 无 openssl 时可降级纯 HTTP 模式体验 JS 检测面板
 ```
 
+### 预编译 Linux x64 运行时包（免编译 — Linux / WSL2 / Docker 直接可用）
+
+可直接从 [GitHub Releases](https://github.com/milesqi88/lensku-browser/releases/latest) 下载基于 Wave 1 纯 BSD 补丁构建的合规 Linux x64 运行时包（197 MB，自由编解码、动态 LGPL `libffmpeg.so`、`enable_widevine=false`、`is_chrome_branded=false`）：
+
+```bash
+curl -LO https://github.com/milesqi88/lensku-browser/releases/download/v0.2.1/lensku-browser-linux-x64.tar.gz
+curl -LO https://github.com/milesqi88/lensku-browser/releases/download/v0.2.1/lensku-browser-linux-x64.tar.gz.sha256
+sha256sum -c lensku-browser-linux-x64.tar.gz.sha256
+mkdir -p ~/.lensku-browser/bin
+tar -xzf lensku-browser-linux-x64.tar.gz --strip-components=1 -C ~/.lensku-browser/bin
+
+# 解压后 CLI 与 WebUI 自动识别，无需手动配置 LENSKU_BROWSER_BIN：
+python3 lensku_browser.py doctor
+python3 lensku_browser.py webui --open
+```
+
 ### Docker / WSL2 一键启动
 
 ```bash
 # 在 127.0.0.1:8760 启动 WebUI 与 Linux Chromium 运行时环境
+# （国内网络可通过 --build-arg APT_MIRROR=mirrors.ustc.edu.cn 加速 Debian 源构建）
 docker compose up --build
 ```
 

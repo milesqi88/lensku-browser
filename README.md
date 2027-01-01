@@ -1,13 +1,13 @@
 # Lensku Browser
 
-**Source-Available Chromium 149 Anti-Detection Patch Set, Cross-Platform Profile Manager, Local WebUI & Verification Suite**
+**Open-Source (Apache-2.0) Chromium 149 Anti-Detection Patch Set, Cross-Platform Profile Manager, Local WebUI & Verification Suite**
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [License Policy](https://lensku.com/license/) · Commercial Inquiries: `hi@milesqi.com`
+[简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [License](LICENSE) · Contact: `hi@milesqi.com`
 
-> **Source Available — Not OSI Open Source**  
-> Lensku Browser's original scripts, Python Profile Manager, verification tooling, and documentation are licensed under the **Lensku Personal Use License 1.0** ([LICENSE](LICENSE)): free for personal, non-commercial use; organizational use, commercial use, and standalone redistribution require a separate written license (`hi@milesqi.com`).  
+> **Open Source — Apache License 2.0**  
+> Lensku Browser's original scripts, Python Profile Manager, WebUI, MCP server, verification tooling, and documentation are licensed under the **Apache License 2.0** ([LICENSE](LICENSE) · [NOTICE](NOTICE)) — free for personal and commercial use, modification, and distribution. The `Lensku` name and logo remain trademarks of Miles Qi / Lensku (Apache-2.0 Section 6).  
 > All Chromium/Blink patches under `patches/` remain governed strictly by their respective upstream open-source licenses (**BSD-2-Clause** / **BSD-3-Clause**; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).  
 > Lensku Browser is an independent project and is **not** affiliated with, endorsed by, or sponsored by Google LLC or Google Chrome.
 
@@ -261,11 +261,11 @@ Environment variables:
 
 ---
 
-## License & Commercial Inquiries
+## License & Support
 
-- **License:** [Lensku Personal Use License 1.0](LICENSE) (**Source Available**, not OSI Open Source).
+- **License:** [Apache License 2.0](LICENSE) ([NOTICE](NOTICE)) — OSI-approved Open Source.
 - **Upstream & Third-Party Notices:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- **Commercial / Organizational / Redistribution Licensing:** Contact `hi@milesqi.com` or visit [https://lensku.com/license/](https://lensku.com/license/).
+- **Commercial Support & Custom Builds:** Contact `hi@milesqi.com` or visit [https://lensku.com/license/](https://lensku.com/license/).
 
 ---
 

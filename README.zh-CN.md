@@ -1,13 +1,13 @@
 # Lensku Browser
 
-**基于 Chromium 149 源码的反检测补丁集、跨平台多开管理器、本地 WebUI 与验证套件（Source Available）**
+**基于 Chromium 149 源码的反检测补丁集、跨平台多开管理器、本地 WebUI 与验证套件（Apache-2.0 开源）**
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[English](README.md) · [项目官网](https://lensku.com/browser/) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [许可说明](https://lensku.com/license/) · 商业授权联系：`hi@milesqi.com`
+[English](README.md) · [项目官网](https://lensku.com/browser/) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [开源许可](LICENSE) · 联系与支持：`hi@milesqi.com`
 
-> **Source Available 声明（非 OSI 开源协议）**  
-> Lensku Browser 原创脚本、Python Profile Manager、验证工具与文档适用 **Lensku Personal Use License 1.0**（[LICENSE](LICENSE)）：个人非商业免费使用；任何组织使用、商业用途及独立/修改版对外分发须事先获得书面授权（`hi@milesqi.com`）。  
+> **开源许可 — Apache License 2.0**  
+> Lensku Browser 原创脚本、Python Profile Manager、WebUI、MCP 服务器、验证工具与文档均采用 **Apache License 2.0**（[LICENSE](LICENSE) · [NOTICE](NOTICE)）开源，个人与商业用途均可免费使用、修改与分发。`Lensku` 名称与图标商标权归 Miles Qi / Lensku 保留（Apache-2.0 第 6 条）。  
 > `patches/` 目录下修改上游 Chromium / Blink 的补丁文件各自沿用被修改上游文件的原开源许可（**BSD-2-Clause** / **BSD-3-Clause**，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。  
 > Lensku Browser 为独立项目，与 Google LLC 或 Google Chrome **无任何隶属、背书或赞助关系**。
 
@@ -261,11 +261,11 @@ uv run python3 tools/golden-snapshot.py
 
 ---
 
-## 许可与商业授权
+## 开源许可与支持
 
-- **许可证**：[Lensku Personal Use License 1.0](LICENSE)（**Source Available**，非 OSI 开源）。
+- **许可证**：[Apache License 2.0](LICENSE)（[NOTICE](NOTICE)），OSI 认证开源协议。
 - **上游与第三方声明**：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-- **商业 / 组织 / 独立分发授权**：请联系 `hi@milesqi.com` 或访问 [https://lensku.com/license/](https://lensku.com/license/)。
+- **商业支持与定制服务**：请联系 `hi@milesqi.com` 或访问 [https://lensku.com/license/](https://lensku.com/license/)。
 
 ---
 

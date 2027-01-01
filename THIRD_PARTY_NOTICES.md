@@ -1,6 +1,6 @@
 # Third-Party Notices & Upstream License Matrix
 
-Lensku Browser (`https://lensku.com/browser/`) is distributed as **Source Available** under the **Lensku Personal Use License 1.0** (see `LICENSE`). That license applies **only** to original Lensku-authored scripts, Python modules, tooling, and documentation.
+Lensku Browser (`https://lensku.com/browser/`) is open-source software licensed under the **Apache License 2.0** (see `LICENSE` and `NOTICE`). That license applies to original Lensku-authored scripts, Python modules, tooling, and documentation.
 
 All upstream Chromium/Blink modifications in `patches/` and all third-party dependencies remain governed strictly by their respective original licenses as detailed below.
 

@@ -1,7 +1,7 @@
 [project]
 name = "lensku-browser"
 version = "0.2.1"
-description = "Lensku Browser — Source-available Chromium 149 anti-detection patches, cross-platform Profile Manager, WebUI, local proxy relay, and verification suite"
+description = "Lensku Browser — Open-source (Apache-2.0) Chromium 149 anti-detection patches, cross-platform Profile Manager, WebUI, local proxy relay, and verification suite"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { file = "LICENSE" }

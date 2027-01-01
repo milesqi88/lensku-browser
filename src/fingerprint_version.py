@@ -16,7 +16,7 @@ from __future__ import annotations
 FP_ALGO_VERSION = 1
 
 FP_CHANGES: dict[int, str] = {
-    1: "Wave 1 Source Available baseline (Chromium 149.0.7827.200, 12 pure BSD patches): "
+    1: "Wave 1 baseline (Chromium 149.0.7827.200, 12 pure BSD patches): "
        "hardwareConcurrency (0001), renderer switch forwarding (0002), "
        "position-dependent sparse ±1 Canvas/WebGL noise across toDataURL/getImageData/toBlob/readPixels "
        "(0003/0010/0011/0017), WebGL vendor/renderer (0004), AudioContext time & AnalyserNode "

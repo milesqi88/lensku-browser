@@ -2,6 +2,11 @@
 
 All notable changes to Lensku Browser are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- **Relicensed to Apache License 2.0**: Original Lensku Browser source code, CLI, WebUI, MCP server, scripts, and documentation are now open-source under **Apache-2.0** (`LICENSE` + `NOTICE`). Upstream Chromium/Blink patches (`patches/`) and third-party components remain under their respective licenses (`THIRD_PARTY_NOTICES.md`).
+
 ## [0.2.1] — 2026-12-29 (WebUI UX Polish, Proxy Probe, Windows Launchers & MCP Server)
 
 ### Added

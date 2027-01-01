@@ -19,31 +19,41 @@
 
 ---
 
-## 30-Second Quick Start
+## Start with Your AI Agent (Recommended — 1-Click Copy)
 
-Pick the path that matches your OS (**Python >= 3.11 stdlib only — zero third-party deps required**):
+The fastest way to use **Lensku Browser** is through your AI coding agent (**Claude Code, Codex, Cursor, or Antigravity**). Click the **Copy** icon in the top-right corner of the box below and paste it directly into your agent — it starts from `git clone` and handles setup end to end:
 
-```bash
-git clone https://github.com/milesqi88/lensku-browser.git
-cd lensku-browser
-
-# Linux x64 / WSL2: download, SHA-256 verify & install the prebuilt Chromium 149 binary
-python3 lensku_browser.py install
-
-# Launch the local Profile Manager WebUI (127.0.0.1:8760 — works on Linux / macOS / Windows)
-python3 lensku_browser.py webui --open
+```text
+Clone https://github.com/milesqi88/lensku-browser.git into ./lensku-browser and read its AGENTS.md and skills/lensku-browser/SKILL.md.
+Then:
+1. Run `python3 lensku_browser.py doctor --json`.
+2. If I am on Linux x64 / WSL2 and `binary_exists` is false, run `python3 lensku_browser.py install --json` to download and SHA-256 verify the prebuilt Chromium 149 binary.
+3. Create an isolated profile (`demo-win`, preset `win-nvidia-rtx3060`) and help me either launch the local WebUI (`python3 lensku_browser.py webui --open`) or wire up the 13-tool MCP server (`tools/mcp-server.py`).
+Report the setup status and wait for my next browser task.
 ```
 
-- **Docker / macOS / Windows (Zero Local Build):** `docker compose up --build` (runs WebUI + Linux Chromium on `http://127.0.0.1:8760`)
-- **CLI-only 3-step launch:** `python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060` → `python3 lensku_browser.py launch acc01 --debug-port 9222` → `python3 lensku_browser.py selfcheck --name acc01`
+> Built-in agent files: [`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · 13-tool stdio MCP server: [`examples/mcp/README.md`](examples/mcp/README.md)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser Local Profile Manager WebUI" width="96%" />
 </p>
 
-## Use with AI Agents (Claude Code / Codex / Cursor / Antigravity)
+<details>
+<summary><strong>Manual Quick Start (CLI / Docker / MCP Config)</strong></summary>
 
-Lensku Browser is **AI-agent native** — it ships [`AGENTS.md`](AGENTS.md), [`llms.txt`](llms.txt), a ready-to-use Agent Skill ([`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md)), and a zero-SDK **13-tool MCP server** (`python3 tools/mcp-server.py` or `lensku-browser mcp`):
+```bash
+git clone https://github.com/milesqi88/lensku-browser.git
+cd lensku-browser
+
+# Linux x64 / WSL2: download, SHA-256 verify & install prebuilt Chromium 149
+python3 lensku_browser.py install
+
+# Launch local Profile Manager WebUI (127.0.0.1:8760 — Linux / macOS / Windows)
+python3 lensku_browser.py webui --open
+```
+
+- **Docker / macOS / Windows (Zero Local Build):** `docker compose up --build`
+- **MCP Client Config (`mcpServers`):**
 
 ```json
 {
@@ -56,8 +66,7 @@ Lensku Browser is **AI-agent native** — it ships [`AGENTS.md`](AGENTS.md), [`l
 }
 ```
 
-> **Copy-paste starter prompt for your coding agent:**  
-> *"Read `AGENTS.md` in `lensku-browser`, run `python3 lensku_browser.py doctor --json` (and `install --json` if on Linux x64), create an isolated `win-nvidia-rtx3060` profile, launch it with CDP on port 9222, and run `selfcheck`."*
+</details>
 
 ---
 

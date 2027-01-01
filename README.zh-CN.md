@@ -19,9 +19,27 @@
 
 ---
 
-## 30 秒快速上手
+## 用 AI Agent 一键上手（推荐 · 点击右上角复制）
 
-按你的系统选择最短路径（**纯 Python >= 3.11 标准库，零第三方依赖**）：
+使用 **Lensku Browser** 最快的方式是直接交给你的 AI 编程助手（**Claude Code / Codex / Cursor / Antigravity**）。点击下面代码块右上角的**「复制」按钮**，直接粘贴发给 Agent，它会从 `git clone` 开始一路帮你装好并验证就绪：
+
+```text
+请先执行 `git clone https://github.com/milesqi88/lensku-browser.git ./lensku-browser`，然后阅读仓库内的 AGENTS.md 和 skills/lensku-browser/SKILL.md。
+接着帮我完成：
+1. 运行 `python3 lensku_browser.py doctor --json` 检查本机环境；
+2. 如果当前是 Linux x64 / WSL2 且 `binary_exists` 为 false，自动运行 `python3 lensku_browser.py install --json` 拉取并校验 SHA-256 安装预编译 Chromium 149 内核；
+3. 创建一个示例独立环境（`demo-win`，预设 `win-nvidia-rtx3060`），并帮我启动本地 WebUI（`python3 lensku_browser.py webui --open`）或配置好 13 工具 MCP Server（`tools/mcp-server.py`）。
+完成后向我汇报状态，等待我下发具体浏览器任务。
+```
+
+> 仓库内置 AI 规范：[`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · 13 工具 MCP 配置：[`examples/mcp/README.md`](examples/mcp/README.md)
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser 本地多开管理 WebUI" width="96%" />
+</p>
+
+<details>
+<summary><strong>手工命令行快速上手（CLI / Docker / MCP 配置）</strong></summary>
 
 ```bash
 git clone https://github.com/milesqi88/lensku-browser.git
@@ -34,16 +52,8 @@ python3 lensku_browser.py install
 python3 lensku_browser.py webui --open
 ```
 
-- **Docker / macOS / Windows（免本地编译）**：`docker compose up --build`（在 `http://127.0.0.1:8760` 启动 WebUI + Linux Chromium）
-- **纯 CLI 三步启动**：`python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060` → `python3 lensku_browser.py launch acc01 --debug-port 9222` → `python3 lensku_browser.py selfcheck --name acc01`
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser 本地多开管理 WebUI" width="96%" />
-</p>
-
-## 配合 AI Agent 使用（Claude Code / Codex / Cursor / Antigravity）
-
-Lensku Browser 原生面向 AI 辅助工作流设计，仓库内置 [`AGENTS.md`](AGENTS.md)、[`llms.txt`](llms.txt)、开箱即用的 Agent Skill（[`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md)）以及零外部 SDK 依赖的 **13 工具 MCP Server**（`python3 tools/mcp-server.py` 或 `lensku-browser mcp`）：
+- **Docker / macOS / Windows（免本地编译）**：`docker compose up --build`
+- **MCP 客户端配置（`mcpServers`）**：
 
 ```json
 {
@@ -56,8 +66,7 @@ Lensku Browser 原生面向 AI 辅助工作流设计，仓库内置 [`AGENTS.md`
 }
 ```
 
-> **直接发给你的 AI 编程助手：**  
-> *"阅读 `lensku-browser` 根目录的 `AGENTS.md`，先跑 `python3 lensku_browser.py doctor --json`（Linux x64 缺内核就自动跑 `install --json`），帮我创建一个 `win-nvidia-rtx3060` 独立环境、在 9222 端口拉起 CDP 并做一次 `selfcheck`。"*
+</details>
 
 ---
 

@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://lensku.com/browser/">
+    <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/banners/social-preview-browser-1280x640.png" alt="Lensku Browser" width="100%" />
+  </a>
+</p>
+
 # Lensku Browser
 
 **基于 Chromium 149 源码的反检测补丁集、跨平台多开管理器、本地 WebUI 与验证套件（Apache-2.0 开源）**

@@ -1,3 +1,9 @@
+<p align="center">
+  <a href="https://lensku.com/browser/">
+    <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/banners/social-preview-browser-1280x640.png" alt="Lensku Browser" width="100%" />
+  </a>
+</p>
+
 # Lensku Browser
 
 **Open-Source (Apache-2.0) Chromium 149 Anti-Detection Patch Set, Cross-Platform Profile Manager, Local WebUI & Verification Suite**

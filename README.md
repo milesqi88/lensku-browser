@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[简体中文](README.zh-CN.md) · [Homepage](https://lensku.com/browser/) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [License](LICENSE) · Contact: `hi@milesqi.com`
+[简体中文](README.zh-CN.md) · [Docs](docs/README.md) · [AI `.txt`](https://lensku.com/llms/browser.txt) · [Homepage](https://lensku.com/browser/) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md) · [License](LICENSE) · Contact: `hi@milesqi.com`
 
 > **Open Source — Apache License 2.0**  
 > Lensku Browser's original scripts, Python Profile Manager, WebUI, MCP server, verification tooling, and documentation are licensed under the **Apache License 2.0** ([LICENSE](LICENSE) · [NOTICE](NOTICE)) — free for personal and commercial use, modification, and distribution. The `Lensku` name and logo remain trademarks of Miles Qi / Lensku (Apache-2.0 Section 6).  
@@ -32,7 +32,7 @@ Then:
 Report the setup status and wait for my next browser task.
 ```
 
-> Built-in agent files: [`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · 13-tool stdio MCP server: [`examples/mcp/README.md`](examples/mcp/README.md)
+> Built-in agent files: [`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`docs/ai-reference.md`](docs/ai-reference.md) ([online `.txt`](https://lensku.com/llms/browser.txt)) · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · Deep docs: [`docs/README.md`](docs/README.md) · 13-tool stdio MCP: [`examples/mcp/README.md`](examples/mcp/README.md)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser Local Profile Manager WebUI" width="96%" />

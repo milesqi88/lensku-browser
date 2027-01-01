@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/milesqi88/lensku-browser/actions/workflows/ci.yml)
 
-[English](README.md) · [项目官网](https://lensku.com/browser/) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [开源许可](LICENSE) · 联系与支持：`hi@milesqi.com`
+[English](README.md) · [深度文档](docs/README.md) · [AI `.txt`](https://lensku.com/llms/browser.txt) · [项目官网](https://lensku.com/browser/) · [更新日志](CHANGELOG.md) · [安全策略](SECURITY.md) · [开源许可](LICENSE) · 联系与支持：`hi@milesqi.com`
 
 > **开源许可 — Apache License 2.0**  
 > Lensku Browser 原创脚本、Python Profile Manager、WebUI、MCP 服务器、验证工具与文档均采用 **Apache License 2.0**（[LICENSE](LICENSE) · [NOTICE](NOTICE)）开源，个人与商业用途均可免费使用、修改与分发。`Lensku` 名称与图标商标权归 Miles Qi / Lensku 保留（Apache-2.0 第 6 条）。  
@@ -32,7 +32,7 @@
 完成后向我汇报状态，等待我下发具体浏览器任务。
 ```
 
-> 仓库内置 AI 规范：[`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · 13 工具 MCP 配置：[`examples/mcp/README.md`](examples/mcp/README.md)
+> 仓库内置 AI 规范：[`AGENTS.md`](AGENTS.md) · [`llms.txt`](llms.txt) · [`docs/ai-reference.md`](docs/ai-reference.md)（[在线纯文本](https://lensku.com/llms/browser.txt)） · [`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md) · 深度文档：[`docs/README.md`](docs/README.md) · 13 工具 MCP：[`examples/mcp/README.md`](examples/mcp/README.md)
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser 本地多开管理 WebUI" width="96%" />

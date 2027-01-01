@@ -16,6 +16,8 @@
 - `presets`, `create <name> --preset <id>`, `list`, `show <name>`, `update <name>`, `test-proxy <name|url> --json`, `launch <name> --debug-port 9222`, `ps`, `selfcheck --name <name>`, `stop <name>`, `delete <name>`, `lab`
 
 ## Key Files
+- `docs/ai-reference.md` — Complete single-file AI technical reference (also published at https://lensku.com/llms/browser.txt)
+- `docs/README.md` — Index of EN & ZH deep technical guides (architecture, 12 patches & fingerprints, CLI/WebUI/MCP)
 - `AGENTS.md` — Full AI agent operating instructions
 - `skills/lensku-browser/SKILL.md` — Ready-to-install Agent Skill
 - `examples/mcp/README.md` — MCP client configuration snippets

@@ -19,6 +19,48 @@
 
 ---
 
+## 30-Second Quick Start
+
+Pick the path that matches your OS (**Python >= 3.11 stdlib only — zero third-party deps required**):
+
+```bash
+git clone https://github.com/milesqi88/lensku-browser.git
+cd lensku-browser
+
+# Linux x64 / WSL2: download, SHA-256 verify & install the prebuilt Chromium 149 binary
+python3 lensku_browser.py install
+
+# Launch the local Profile Manager WebUI (127.0.0.1:8760 — works on Linux / macOS / Windows)
+python3 lensku_browser.py webui --open
+```
+
+- **Docker / macOS / Windows (Zero Local Build):** `docker compose up --build` (runs WebUI + Linux Chromium on `http://127.0.0.1:8760`)
+- **CLI-only 3-step launch:** `python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060` → `python3 lensku_browser.py launch acc01 --debug-port 9222` → `python3 lensku_browser.py selfcheck --name acc01`
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser Local Profile Manager WebUI" width="96%" />
+</p>
+
+## Use with AI Agents (Claude Code / Codex / Cursor / Antigravity)
+
+Lensku Browser is **AI-agent native** — it ships [`AGENTS.md`](AGENTS.md), [`llms.txt`](llms.txt), a ready-to-use Agent Skill ([`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md)), and a zero-SDK **13-tool MCP server** (`python3 tools/mcp-server.py` or `lensku-browser mcp`):
+
+```json
+{
+  "mcpServers": {
+    "lensku-browser": {
+      "command": "python3",
+      "args": ["/path/to/lensku-browser/tools/mcp-server.py"]
+    }
+  }
+}
+```
+
+> **Copy-paste starter prompt for your coding agent:**  
+> *"Read `AGENTS.md` in `lensku-browser`, run `python3 lensku_browser.py doctor --json` (and `install --json` if on Linux x64), create an isolated `win-nvidia-rtx3060` profile, launch it with CDP on port 9222, and run `selfcheck`."*
+
+---
+
 ## Overview
 
 Lensku Browser provides source-level Chromium patches (`patches/`) paired with a zero-dependency Python device profile model (`src/device_profiles.py`) and lease-enforced Profile Manager (`lensku_browser.py` / `src/profile_store.py`).
@@ -111,7 +153,7 @@ python3 tools/lab-server.py --http   # Plain HTTP fallback for JS checks when op
 
 ### Prebuilt Linux x64 Binary (Zero Compile — Linux / WSL2 / Docker)
 
-Download the Wave 1 pure-BSD Linux x64 runtime tarball from [GitHub Releases](https://github.com/milesqi88/lensku-browser/releases/latest) (197 MB, free codecs, dynamic LGPL `libffmpeg.so`, `enable_widevine=false`, `is_chrome_branded=false`):
+Run `python3 lensku_browser.py install` for one-command download + SHA-256 verification + extraction, or install manually from [GitHub Releases](https://github.com/milesqi88/lensku-browser/releases/latest) (197 MB, free codecs, dynamic LGPL `libffmpeg.so`, `enable_widevine=false`, `is_chrome_branded=false`):
 
 ```bash
 curl -LO https://github.com/milesqi88/lensku-browser/releases/download/v0.2.1/lensku-browser-linux-x64.tar.gz

@@ -8,6 +8,7 @@ credentials are configured) an automatic loopback auth relay (`src/proxy_relay.p
 
 Usage:
   python3 lensku_browser.py doctor
+  python3 lensku_browser.py install [--version v0.2.1|latest] [--force] [--dry-run] [--json]
   python3 lensku_browser.py webui [--port 8760] [--open]
   python3 lensku_browser.py presets
   python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060 [--proxy socks5://user:pass@host:1080]
@@ -39,6 +40,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from src import installer
 from src import profile_store as store
 from src.device_profiles import PRESETS, DeviceProfile
 
@@ -112,7 +114,7 @@ def cmd_doctor(args) -> None:
     print(f"  [{mark(bin_ok, warn_only=True)}] Browser binary:  {binp}")
     if not bin_ok:
         print("         Searched: " + ", ".join(report["binary_candidates"]))
-        print("         Tip: set LENSKU_BROWSER_BIN, unpack a release into ~/.lensku-browser/bin/,")
+        print("         Tip: run `python3 lensku_browser.py install` (Linux x64 prebuilt), set LENSKU_BROWSER_BIN,")
         print("              build on Linux via `bash scripts/build.sh`, or run via Docker.")
     print(f"  [{mark(has_ws, warn_only=True)}] websocket-client: {'installed' if has_ws else 'not installed (needed for selfcheck & CDP demos)'}")
     print(f"  [{mark(has_pil, warn_only=True)}] pillow:          {'installed' if has_pil else 'not installed (needed for PNG pixel cross-checks)'}")
@@ -123,6 +125,43 @@ def cmd_doctor(args) -> None:
     print("  2. Launch detection lab: python3 tools/lab-server.py" + ("" if openssl else " --http"))
     if not has_ws or not has_pil:
         print("  3. Optional CDP deps:    uv sync   (or: pip install -e .)")
+
+
+
+def cmd_install(args) -> None:
+    try:
+        res = installer.install_binary(
+            version=args.version,
+            dest=Path(args.dest) if args.dest else None,
+            force=args.force,
+            dry_run=args.dry_run,
+            quiet=args.json,
+        )
+    except installer.InstallError as e:
+        if args.json:
+            print(json.dumps({"status": "error", "error": str(e)}, ensure_ascii=False, indent=2))
+            sys.exit(1)
+        sys.exit(f"Install failed: {e}")
+
+    if args.json:
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return
+
+    status = res["status"]
+    if status == "already_installed":
+        print(f"Already installed: {res['binary']} (pass --force to reinstall)")
+    elif status == "dry_run":
+        print(f"Dry run — Lensku Browser {res['version']}")
+        print(f"  Tarball:     {res['tarball_url']}")
+        print(f"  SHA-256:     {res['sha256_url']}")
+        print(f"  Destination: {res['destination']}")
+        print(f"  Installed:   {res['already_installed']}")
+    else:
+        mb = res["bytes"] / (1024 * 1024)
+        print(f"Installed Lensku Browser {res['version']} ({mb:.1f} MB, {res['files_extracted']} files)")
+        print(f"  Binary:  {res['binary']}")
+        print(f"  SHA-256: {res['sha256']}")
+        print("Next: `python3 lensku_browser.py doctor` or `python3 lensku_browser.py webui --open`")
 
 
 def cmd_webui(args) -> None:
@@ -419,6 +458,14 @@ def main() -> None:
     doc = sub.add_parser("doctor", help="Check environment, binary discovery, and optional dependencies")
     doc.add_argument("--json", action="store_true", help="Print JSON output")
     doc.set_defaults(func=cmd_doctor)
+
+    inst = sub.add_parser("install", help="Download, verify SHA-256, and install prebuilt Linux x64 binary")
+    inst.add_argument("--version", default="latest", help="Release tag (e.g. v0.2.1) or 'latest' (default)")
+    inst.add_argument("--dest", default=None, help="Install directory (default: ~/.lensku-browser/bin)")
+    inst.add_argument("--force", action="store_true", help="Reinstall even if chrome binary already exists")
+    inst.add_argument("--dry-run", action="store_true", help="Resolve URLs and destination without downloading")
+    inst.add_argument("--json", action="store_true", help="Print JSON output")
+    inst.set_defaults(func=cmd_install)
 
     ui = sub.add_parser("webui", help="Start the local Profile Manager WebUI (127.0.0.1 only)")
     ui.add_argument("--port", type=int, default=8760, help="Localhost port (default: 8760)")

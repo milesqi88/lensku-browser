@@ -19,6 +19,48 @@
 
 ---
 
+## 30 秒快速上手
+
+按你的系统选择最短路径（**纯 Python >= 3.11 标准库，零第三方依赖**）：
+
+```bash
+git clone https://github.com/milesqi88/lensku-browser.git
+cd lensku-browser
+
+# Linux x64 / WSL2：一键拉取官方预编译 Chromium 149 内核、校验 SHA-256 并解压安装
+python3 lensku_browser.py install
+
+# 启动本地 Profile Manager WebUI（127.0.0.1:8760，Linux / macOS / Windows 全平台可用）
+python3 lensku_browser.py webui --open
+```
+
+- **Docker / macOS / Windows（免本地编译）**：`docker compose up --build`（在 `http://127.0.0.1:8760` 启动 WebUI + Linux Chromium）
+- **纯 CLI 三步启动**：`python3 lensku_browser.py create acc01 --preset win-nvidia-rtx3060` → `python3 lensku_browser.py launch acc01 --debug-port 9222` → `python3 lensku_browser.py selfcheck --name acc01`
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/milesqi88/lensku/main/brand/screenshots/browser-webui.png" alt="Lensku Browser 本地多开管理 WebUI" width="96%" />
+</p>
+
+## 配合 AI Agent 使用（Claude Code / Codex / Cursor / Antigravity）
+
+Lensku Browser 原生面向 AI 辅助工作流设计，仓库内置 [`AGENTS.md`](AGENTS.md)、[`llms.txt`](llms.txt)、开箱即用的 Agent Skill（[`skills/lensku-browser/SKILL.md`](skills/lensku-browser/SKILL.md)）以及零外部 SDK 依赖的 **13 工具 MCP Server**（`python3 tools/mcp-server.py` 或 `lensku-browser mcp`）：
+
+```json
+{
+  "mcpServers": {
+    "lensku-browser": {
+      "command": "python3",
+      "args": ["/path/to/lensku-browser/tools/mcp-server.py"]
+    }
+  }
+}
+```
+
+> **直接发给你的 AI 编程助手：**  
+> *"阅读 `lensku-browser` 根目录的 `AGENTS.md`，先跑 `python3 lensku_browser.py doctor --json`（Linux x64 缺内核就自动跑 `install --json`），帮我创建一个 `win-nvidia-rtx3060` 独立环境、在 9222 端口拉起 CDP 并做一次 `selfcheck`。"*
+
+---
+
 ## 项目简介
 
 Lensku Browser 将最小化的 Chromium 源码级反检测补丁集（`patches/`）与零外部依赖的 Python 设备档案模型（`src/device_profiles.py`）、单实例租约管理器（`lensku_browser.py` / `src/profile_store.py`）结合在一起。

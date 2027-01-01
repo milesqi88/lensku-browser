@@ -1,0 +1,22 @@
+# Lensku Browser
+
+> Apache-2.0 open-source Chromium 149 anti-detection browser, cross-platform Profile Manager, local WebUI, authenticated proxy relay, and 13-tool MCP server.
+
+- Website: https://lensku.com/browser/
+- Repository: https://github.com/milesqi88/lensku-browser
+- License: Apache-2.0 (Chromium patches: BSD-2/BSD-3)
+
+## Quick Start (Linux x64 / WSL2)
+- `python3 lensku_browser.py install --json` — Download, SHA-256 verify, and install prebuilt Linux x64 binary to `~/.lensku-browser/bin/chrome`
+- `python3 lensku_browser.py doctor --json` — Verify environment, binary path, and optional dependencies
+- `python3 lensku_browser.py webui --open` — Launch localhost Profile Manager UI (`127.0.0.1:8760`)
+- `python3 lensku_browser.py mcp` — Start stdio JSON-RPC 2.0 MCP server (13 tools)
+
+## Core CLI Commands
+- `presets`, `create <name> --preset <id>`, `list`, `show <name>`, `update <name>`, `test-proxy <name|url> --json`, `launch <name> --debug-port 9222`, `ps`, `selfcheck --name <name>`, `stop <name>`, `delete <name>`, `lab`
+
+## Key Files
+- `AGENTS.md` — Full AI agent operating instructions
+- `skills/lensku-browser/SKILL.md` — Ready-to-install Agent Skill
+- `examples/mcp/README.md` — MCP client configuration snippets
+- `examples/automation/` — Playwright, Puppeteer, and raw CDP templates
